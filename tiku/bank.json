@@ -5859,7 +5859,7 @@
     "source": "cache:cache.json",
     "auto_answer": "诰\n誓\n命"
   },
-  "2【单选题】《诗经》按照____________性质的不同划分为“⻛“、”雅“、”颂“三类。": {
+  "2【单选题】《诗经》按照____________性质的不同划分为“风“、”雅“、”颂“三类。": {
     "answer": "音乐",
     "source": "cache:cache.json",
     "auto_answer": "音乐"
@@ -5934,7 +5934,7 @@
     "source": "cache:cache.json",
     "auto_answer": "错误"
   },
-  "10【判断题】“国⻛”中的《芣苢》写出了不堪劳役之苦的人痛苦挣扎与怨恨。": {
+  "10【判断题】“国风”中的《芣苢》写出了不堪劳役之苦的人痛苦挣扎与怨恨。": {
     "answer": "错误",
     "source": "cache:cache.json",
     "auto_answer": "错误"
@@ -5999,7 +5999,7 @@
     "source": "cache:cache.json",
     "auto_answer": "编年"
   },
-  "4【单选题】《春秋》暗含褒贬的文风被称为__________________。": {
+  "4【单选题】《春秋》暗含褒贬的文⻛被称为__________________。": {
     "answer": "春秋笔法",
     "source": "cache:cache.json",
     "auto_answer": "春秋笔法"
@@ -6754,7 +6754,7 @@
     "source": "cache:cache.json",
     "auto_answer": "正确"
   },
-  "9【判断题】鲧在治水期间，三过家门而不同，这深深影响了禹。": {
+  "9【判断题】鲧在治水期间，三过家⻔而不同，这深深影响了禹。": {
     "answer": "错误",
     "source": "cache:cache.json",
     "auto_answer": "错误"
@@ -6869,7 +6869,7 @@
     "source": "cache:cache.json",
     "auto_answer": "错误"
   },
-  "10【判断题】诵读古典诗词时根据文体、题材和语言⻛格来确定诵读的基调。": {
+  "10【判断题】诵读古典诗词时根据文体、题材和语言风格来确定诵读的基调。": {
     "answer": "正确",
     "source": "cache:cache.json",
     "auto_answer": "正确"
@@ -8428,5 +8428,55 @@
     "answer": "老舍",
     "source": "cache:cache.json",
     "auto_answer": "老舍"
+  },
+  "10【判断题】记载孔子言行的《孔子》一书，被ㄬ为传播，甚至有人说“半部《孔子》治天下”。": {
+    "answer": "错误",
+    "source": "cache:cache.json",
+    "auto_answer": "错误"
+  },
+  "4【单选题】在秦始皇严令焚书坑儒的形势下，____________冒着生命危险保护了《尚书》。": {
+    "answer": "伏生",
+    "source": "cache:cache.json",
+    "auto_answer": "伏生"
+  },
+  "6【多选题】下面放三项是儒家礼育的基本教科书。( )": {
+    "answer": "《礼记》\n《仪礼》\n《周礼》",
+    "source": "cache:cache.json",
+    "auto_answer": "《礼记》\n《仪礼》\n《周礼》"
+  },
+  "2【单选题】商周时期的__________________被历来的中国书史研究者视为我国书籍的早期形式之一。": {
+    "answer": "青铜器铭文",
+    "source": "cache:cache.json",
+    "auto_answer": "青铜器铭文"
+  },
+  "10【判断题】宣纸在唐朝时期得以巨大发展，成为家喻戶晓的名纸。": {
+    "answer": "错误",
+    "source": "cache:cache.json",
+    "auto_answer": "错误"
+  },
+  "9【判断题】垸田的开发，使得两湖地区成了新的谷仓，以至于在明代中期以后就有了“湖ㄬ熟，天下足”的说法。": {
+    "answer": "正确",
+    "source": "cache:cache.json",
+    "auto_answer": "正确"
+  },
+  "10【判断题】绿茶杀⻘中都是采用炒⻘。": {
+    "answer": "错误",
+    "source": "cache:cache.json",
+    "auto_answer": "错误"
+  },
+  "8【判断题】在我国传统民俗中拉祜族的“⻰⻁斗”是解表散寒的一味良药。": {
+    "answer": "正确",
+    "source": "cache:cache.json",
+    "auto_answer": "正确"
+  },
+  "8【判断题】⻣法用笔主要指的是对形象的表现。": {
+    "answer": "错误",
+    "source": "cache:cache.json",
+    "auto_answer": "错误"
+  },
+  "10【判断题】古人画竹枝有些形象的比喻，如：雀爪枝、 鹿⻆枝、 ⻥骨枝等。": {
+    "answer": "正确",
+    "source": "cache:cache.json",
+    "auto_answer": "正确"
   }
 }
