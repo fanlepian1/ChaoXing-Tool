@@ -8478,5 +8478,345 @@
     "answer": "正确",
     "source": "cache:cache.json",
     "auto_answer": "正确"
+  },
+  "1【单选题】（）是我国最早的一部诗歌总集。": {
+    "answer": "《诗经》",
+    "source": "cache:cache.json",
+    "auto_answer": "《诗经》"
+  },
+  "2【单选题】东晋时期，哪位诗人开创了文人诗歌创作的新领域——田园诗？（）": {
+    "answer": "陶渊明",
+    "source": "cache:cache.json",
+    "auto_answer": "陶渊明"
+  },
+  "1【单选题】（）被鲁迅先生称赞为“史家之绝唱，无韵之离骚”？": {
+    "answer": "《史记》",
+    "source": "cache:cache.json",
+    "auto_answer": "《史记》"
+  },
+  "1【单选题】《诗经》305篇按（）、雅、颂分为三类。": {
+    "answer": "风",
+    "source": "cache:cache.json",
+    "auto_answer": "风"
+  },
+  "1【单选题】“巧笑倩兮，美目盼兮”出自于《诗经》的哪一篇？": {
+    "answer": "《硕人》",
+    "source": "cache:cache.json",
+    "auto_answer": "《硕人》"
+  },
+  "1【单选题】《诗经·关雎》：“关关雎鸠，在河之洲。”运用的是（）艺术手法。": {
+    "answer": "起兴",
+    "source": "cache:cache.json",
+    "auto_answer": "起兴"
+  },
+  "1【单选题】《诗经》基本句式是以（）为主。": {
+    "answer": "四言",
+    "source": "cache:cache.json",
+    "auto_answer": "四言"
+  },
+  "1【单选题】“乐府”最早属于（）。": {
+    "answer": "音乐机关",
+    "source": "cache:cache.json",
+    "auto_answer": "音乐机关"
+  },
+  "1【单选题】（）代表汉乐府最高水平，与《木兰诗》合称“乐府双壁”。": {
+    "answer": "《孔雀东南飞》",
+    "source": "cache:cache.json",
+    "auto_answer": "《孔雀东南飞》"
+  },
+  "1【单选题】汉乐府民歌最基本的艺术特色是（）。": {
+    "answer": "叙事性",
+    "source": "cache:cache.json",
+    "auto_answer": "叙事性"
+  },
+  "1【单选题】《古诗十九首》最早出现在（），": {
+    "answer": "《昭明文选》",
+    "source": "cache:cache.json",
+    "auto_answer": "《昭明文选》"
+  },
+  "1【单选题】《古诗十九首》最大的艺术特色是（）。": {
+    "answer": "抒情性",
+    "source": "cache:cache.json",
+    "auto_answer": "抒情性"
+  },
+  "1【单选题】（）是中国文学批评史上第一篇文学专论。": {
+    "answer": "《典论·论文》",
+    "source": "cache:cache.json",
+    "auto_answer": "《典论·论文》"
+  },
+  "2【单选题】（）是我国现存最早的完整的七言诗。": {
+    "answer": "《燕歌行》",
+    "source": "cache:cache.json",
+    "auto_answer": "《燕歌行》"
+  },
+  "1【单选题】曹植是第一位大力写作（）的文人。": {
+    "answer": "五言诗",
+    "source": "cache:cache.json",
+    "auto_answer": "五言诗"
+  },
+  "1【单选题】（）事件标志着陶渊明彻底走上归隐道路。": {
+    "answer": "辞去彭泽县令",
+    "source": "cache:cache.json",
+    "auto_answer": "辞去彭泽县令"
+  },
+  "1【单选题】（）是陶渊明为中国文学增添的一种新的题材。": {
+    "answer": "田园诗",
+    "source": "cache:cache.json",
+    "auto_answer": "田园诗"
+  },
+  "1【单选题】（）是第一位发现陶渊明诗歌文学价值的人。": {
+    "answer": "萧统",
+    "source": "cache:cache.json",
+    "auto_answer": "萧统"
+  },
+  "2【单选题】（）是陶渊明诗歌的总体艺术特征。": {
+    "answer": "平淡自然",
+    "source": "cache:cache.json",
+    "auto_answer": "平淡自然"
+  },
+  "1【单选题】（）是开创山水诗派的第一人，为中国诗歌增加一种新题材。": {
+    "answer": "谢灵运",
+    "source": "cache:cache.json",
+    "auto_answer": "谢灵运"
+  },
+  "2【单选题】（）崇拜谢脁，表示死后要与谢脁结为“异代芳邻”。": {
+    "answer": "李白",
+    "source": "cache:cache.json",
+    "auto_answer": "李白"
+  },
+  "1【单选题】（）评价王维的诗“味摩诘之诗，诗中有画；观摩诘之画，画中有诗。”": {
+    "answer": "苏轼",
+    "source": "cache:cache.json",
+    "auto_answer": "苏轼"
+  },
+  "2【单选题】不属于王维诗歌艺术特色的是（）。": {
+    "answer": "玄言尾巴",
+    "source": "cache:cache.json",
+    "auto_answer": "玄言尾巴"
+  },
+  "1【单选题】盛唐山水田园诗派的代表诗人是王维、（）。": {
+    "answer": "孟浩然",
+    "source": "cache:cache.json",
+    "auto_answer": "孟浩然"
+  },
+  "2【单选题】（）崇拜孟浩然，并写了“吾爱孟夫子，风流天下闻。”": {
+    "answer": "李白",
+    "source": "cache:cache.json",
+    "auto_answer": "李白"
+  },
+  "1【单选题】“口蜜腹剑”这个成语最初形容的是（）。": {
+    "answer": "李林甫",
+    "source": "cache:cache.json",
+    "auto_answer": "李林甫"
+  },
+  "1【单选题】杜甫不朽名作“三别”指《新婚别》、《垂老别》、（）。": {
+    "answer": "《无家别》",
+    "source": "cache:cache.json",
+    "auto_answer": "《无家别》"
+  },
+  "1【单选题】不属于杜甫诗歌艺术特色的是（）。": {
+    "answer": "具有浪漫主义色彩",
+    "source": "cache:cache.json",
+    "auto_answer": "具有浪漫主义色彩"
+  },
+  "2【单选题】杜甫的（）严密工整，是律诗走向成熟与繁荣的关键。": {
+    "answer": "七言律诗",
+    "source": "cache:cache.json",
+    "auto_answer": "七言律诗"
+  },
+  "1【单选题】中唐“元白诗派”的代表诗人是白居易和（）。": {
+    "answer": "元稹",
+    "source": "cache:cache.json",
+    "auto_answer": "元稹"
+  },
+  "1【单选题】（）在新乐府运动中提倡“文章合为时而著，诗歌合为事而作”。": {
+    "answer": "白居易",
+    "source": "cache:cache.json",
+    "auto_answer": "白居易"
+  },
+  "2【单选题】下列不属于白居易《长恨歌》艺术成就的是（）。": {
+    "answer": "以禅入诗",
+    "source": "cache:cache.json",
+    "auto_answer": "以禅入诗"
+  },
+  "1【单选题】元稹创作了传奇《》，明代王实甫据此改编为《西厢记》。": {
+    "answer": "《莺莺传》",
+    "source": "cache:cache.json",
+    "auto_answer": "《莺莺传》"
+  },
+  "1【单选题】元稹、白居易共同提倡（）运动。": {
+    "answer": "新乐府",
+    "source": "cache:cache.json",
+    "auto_answer": "新乐府"
+  },
+  "2【单选题】元稹的《织妇词》属于（）。": {
+    "answer": "讽喻诗",
+    "source": "cache:cache.json",
+    "auto_answer": "讽喻诗"
+  },
+  "1【单选题】（）将刘禹锡称作“诗豪”。": {
+    "answer": "白居易",
+    "source": "cache:cache.json",
+    "auto_answer": "白居易"
+  },
+  "1【单选题】李商隐《安定城楼》中“欲回天地入扁舟”引用的是（）的典故。": {
+    "answer": "范蠡",
+    "source": "cache:cache.json",
+    "auto_answer": "范蠡"
+  },
+  "2【单选题】李商隐在（）的发展上作出重要贡献，在诗歌中成为一种富有特色的新体式。": {
+    "answer": "无题诗",
+    "source": "cache:cache.json",
+    "auto_answer": "无题诗"
+  },
+  "3【单选题】不属于李商隐诗歌艺术特色的是（）。": {
+    "answer": "抒发玄言",
+    "source": "cache:cache.json",
+    "auto_answer": "抒发玄言"
+  },
+  "1【单选题】杜牧和（）合称“小李杜”。": {
+    "answer": "李商隐",
+    "source": "cache:cache.json",
+    "auto_answer": "李商隐"
+  },
+  "2【单选题】杜牧擅长写（）。": {
+    "answer": "七言绝句",
+    "source": "cache:cache.json",
+    "auto_answer": "七言绝句"
+  },
+  "1【单选题】《类编草堂诗余》将词分为（）、中调、长调。": {
+    "answer": "小令",
+    "source": "cache:cache.json",
+    "auto_answer": "小令"
+  },
+  "2【单选题】词牌《念奴娇》是以（）得名。": {
+    "answer": "人名",
+    "source": "cache:cache.json",
+    "auto_answer": "人名"
+  },
+  "1【单选题】（）是我国最早出现的民间词。": {
+    "answer": "《敦煌曲子词》",
+    "source": "cache:cache.json",
+    "auto_answer": "《敦煌曲子词》"
+  },
+  "2【单选题】哪首词被日本天皇列入教科书。": {
+    "answer": "张志和《渔歌子》",
+    "source": "cache:cache.json",
+    "auto_answer": "张志和《渔歌子》"
+  },
+  "1【单选题】西蜀词以（）为代表。": {
+    "answer": "花间词",
+    "source": "cache:cache.json",
+    "auto_answer": "花间词"
+  },
+  "2【单选题】《花间集》中收录（）的词作最多。": {
+    "answer": "温庭筠",
+    "source": "cache:cache.json",
+    "auto_answer": "温庭筠"
+  },
+  "3【单选题】（）是我国最早的文人词集，奠定了词在格律、文辞、⻛格、意境等方面的体制特征。": {
+    "answer": "《花间集》",
+    "source": "cache:cache.json",
+    "auto_answer": "《花间集》"
+  },
+  "1【单选题】柳永，原名柳三变，其中“三变”典出（）。": {
+    "answer": "《论语》",
+    "source": "cache:cache.json",
+    "auto_answer": "《论语》"
+  },
+  "2【单选题】宋仁宗因为看了柳永的哪首词，心中对柳永不满，故意黜落柳永。": {
+    "answer": "《鹤冲天·黄金榜上》",
+    "source": "cache:cache.json",
+    "auto_answer": "《鹤冲天·黄金榜上》"
+  },
+  "3【单选题】柳永的哪首词是他最长的慢词，是词史上第二长词。（）": {
+    "answer": "《戚氏》",
+    "source": "cache:cache.json",
+    "auto_answer": "《戚氏》"
+  },
+  "4【单选题】柳永的哪首词最早在词中描写了都市的繁华风物。（）": {
+    "answer": "《望海潮》",
+    "source": "cache:cache.json",
+    "auto_answer": "《望海潮》"
+  },
+  "1【单选题】柳永的哪首词以代言体的方式塑造了一个泼辣、傲气、不拘礼法的市井女性。（）": {
+    "answer": "《锦堂春》",
+    "source": "cache:cache.json",
+    "auto_answer": "《锦堂春》"
+  },
+  "2【单选题】宋词可以分为婉约派和（）。": {
+    "answer": "豪放派",
+    "source": "cache:cache.json",
+    "auto_answer": "豪放派"
+  },
+  "1【单选题】苏轼开豪放一派，与（）同是豪放派代表。": {
+    "answer": "辛弃疾",
+    "source": "cache:cache.json",
+    "auto_answer": "辛弃疾"
+  },
+  "2【单选题】苏轼《水调歌头·明月几时有》是因为对谁想念而写的?": {
+    "answer": "弟弟苏辙",
+    "source": "cache:cache.json",
+    "auto_answer": "弟弟苏辙"
+  },
+  "1【单选题】哪件事不是发生在黄州？（）": {
+    "answer": "与士兵打猎",
+    "source": "cache:cache.json",
+    "auto_answer": "与士兵打猎"
+  },
+  "2【单选题】与《水龙吟》这首词无关的选项是（）。": {
+    "answer": "豪放词",
+    "source": "cache:cache.json",
+    "auto_answer": "豪放词"
+  },
+  "1【单选题】苏轼在海南发明“”养生方法。": {
+    "answer": "谪居三适",
+    "source": "cache:cache.json",
+    "auto_answer": "谪居三适"
+  },
+  "2【单选题】不属于苏轼词成就的是（）。": {
+    "answer": "提出“词别是一家”",
+    "source": "cache:cache.json",
+    "auto_answer": "提出“词别是一家”"
+  },
+  "1【单选题】李清照的人生以（）为界，分为前期和后期两个阶段。": {
+    "answer": "北宋亡国",
+    "source": "cache:cache.json",
+    "auto_answer": "北宋亡国"
+  },
+  "2【单选题】“苏门四学士”包括秦观、晁补之、张耒、（）。": {
+    "answer": "黄庭坚",
+    "source": "cache:cache.json",
+    "auto_answer": "黄庭坚"
+  },
+  "3【单选题】李清照根据（）作品中“倚南窗以寄傲，审容膝之易安”，自号为“易安居士”。": {
+    "answer": "陶渊明",
+    "source": "cache:cache.json",
+    "auto_answer": "陶渊明"
+  },
+  "4【单选题】李清照的（）是宋代词坛第一篇系统而有独立见解的词学论文。": {
+    "answer": "《词论》",
+    "source": "cache:cache.json",
+    "auto_answer": "《词论》"
+  },
+  "1【单选题】（）被称为“词坛飞将”。": {
+    "answer": "辛弃疾",
+    "source": "cache:cache.json",
+    "auto_answer": "辛弃疾"
+  },
+  "1【单选题】下列哪首词是辛弃疾在隐居的时候写的？（）": {
+    "answer": "《西江月》",
+    "source": "cache:cache.json",
+    "auto_answer": "《西江月》"
+  },
+  "2【单选题】“瓢泉”是依据（）作品中颜回的例子起的名字。": {
+    "answer": "孔子",
+    "source": "cache:cache.json",
+    "auto_answer": "孔子"
+  },
+  "1【单选题】下列不属于辛弃疾词艺术特色的是（）。": {
+    "answer": "创制大量慢词",
+    "source": "cache:cache.json",
+    "auto_answer": "创制大量慢词"
   }
 }
