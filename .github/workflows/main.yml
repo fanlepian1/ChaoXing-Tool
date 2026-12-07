@@ -67,8 +67,8 @@ jobs:
     timeout-minutes: 350
     env:
       # ---------------- 账号 ----------------
-      CHAOXING_USERNAME: ${{ secrets.CHAOXING_USERNAME }}
-      CHAOXING_PASSWORD: ${{ secrets.CHAOXING_PASSWORD }}
+      15083914543: ${{ secrets.CHAOXING_USERNAME }}
+      wsf071110: ${{ secrets.CHAOXING_PASSWORD }}
       CHAOXING_COURSE_LIST: ${{ github.event.inputs.course_list || secrets.CHAOXING_COURSE_LIST }}
       CHAOXING_SPEED: ${{ github.event.inputs.speed || secrets.CHAOXING_SPEED }}
       CHAOXING_JOBS: ${{ github.event.inputs.jobs || secrets.CHAOXING_JOBS }}
