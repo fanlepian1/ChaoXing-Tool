@@ -1,18 +1,11 @@
 name: 刷课
 
 on:
-  # ============ 只手动触发 ============
-  # 提交/推送代码不会再自动跑 Actions(题库回写的提交也不会), 只有你在 Actions 页面点
-  # "Run workflow" 才会执行。想改回"推送就自动刷", 把下面的 push 段取消注释即可。
+  # 默认只手动触发。按需取消下面对应段的注释。
   # push:
-  #   branches: [ main ]
-
-  # 定时刷课同样默认关闭; 需要每天自动跑就把下面两行前面的 # 去掉。
-  # 注意 cron 用 UTC: "0 0 * * *" = 北京时间每天 08:00
-  #schedule:
-  #  - cron: "0 0 * * *"
-
-  # ============ 手动触发: 在 Actions 页面点 "Run workflow" 就能跑 ============
+  #   branches: [main]
+  # schedule:
+  #   - cron: "0 0 * * *"
   workflow_dispatch:
     inputs:
       course_list:
@@ -40,7 +33,7 @@ on:
         required: false
         default: ''
       dry_run:
-        description: '只检查配置与题库、不真正刷课(true/false)'
+        description: '只登录并列出课程(true/false)'
         required: false
         default: 'false'
       login:
@@ -56,169 +49,125 @@ on:
         required: false
         default: 'true'
 
-# 回写 tiku/ 下的题库与缓存需要写权限
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # 刷课本体: 多个运行可以同时跑(不再排队)
   SpeedRun:
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    outputs:
+      tiku_artifact: ${{ steps.tiku.outputs.artifact-id }}
     env:
-      # ---------------- 账号 ----------------
       CHAOXING_USERNAME: ${{ secrets.CHAOXING_USERNAME }}
       CHAOXING_PASSWORD: ${{ secrets.CHAOXING_PASSWORD }}
       CHAOXING_COURSE_LIST: ${{ github.event.inputs.course_list || secrets.CHAOXING_COURSE_LIST }}
       CHAOXING_SPEED: ${{ github.event.inputs.speed || secrets.CHAOXING_SPEED }}
       CHAOXING_JOBS: ${{ github.event.inputs.jobs || secrets.CHAOXING_JOBS }}
       CHAOXING_NOTOPEN_ACTION: ${{ secrets.CHAOXING_NOTOPEN_ACTION }}
-      # 扫码登录: 把本地 `python scripts/qr_login.py --print-cookie` 打印的一行存进这个 secret
       CHAOXING_COOKIE: ${{ secrets.CHAOXING_COOKIE }}
       CHAOXING_LOGIN_MODE: ${{ github.event.inputs.login || 'auto' }}
 
-      # ---------------- 题库 ----------------
-      # provider=auto 时按已配置的凭据自动组链: TikuLocal -> TikuGo -> 言溪 -> TikuAdapter -> 硅基流动 -> AI
       CHAOXING_TIKU_PROVIDER: ${{ github.event.inputs.provider || secrets.TIKU_PROVIDER || 'auto' }}
       CHAOXING_TIKU_SUBMIT: ${{ github.event.inputs.submit || secrets.TIKU_SUBMIT }}
       CHAOXING_TIKU_COVER_RATE: ${{ secrets.TIKU_COVER_RATE }}
       CHAOXING_TIKU_DELAY: ${{ secrets.TIKU_DELAY }}
-      # 言溪题库 / LIKE知识库 token(逗号分隔)
       CHAOXING_TIKU_TOKENS: ${{ secrets.TIKU_TOKENS }}
-      # TikuAdapter 或自建题库接口地址
       CHAOXING_TIKU_URL: ${{ secrets.TIKU_URL }}
       CHAOXING_TIKU_LOCAL_API: ${{ secrets.TIKU_LOCAL_API }}
-      # GO题解除限流的 Authorization(可选)
       CHAOXING_TIKU_GO_AUTHORIZATION: ${{ secrets.TIKU_GO_AUTHORIZATION }}
-      # 大模型题库(二选一即可)
       CHAOXING_TIKU_SILICONFLOW_KEY: ${{ secrets.TIKU_SILICONFLOW_KEY }}
       CHAOXING_TIKU_SILICONFLOW_MODEL: ${{ secrets.TIKU_SILICONFLOW_MODEL }}
       CHAOXING_TIKU_ENDPOINT: ${{ secrets.TIKU_ENDPOINT }}
       CHAOXING_TIKU_KEY: ${{ secrets.TIKU_KEY }}
       CHAOXING_TIKU_MODEL: ${{ secrets.TIKU_MODEL }}
-      # 本地题库与答案缓存: 固定放在 tiku/ 下, 随仓库提交就能逐轮积累
       CHAOXING_TIKU_LOCAL_BANK: tiku/bank.json
       CHAOXING_TIKU_CACHE_FILE: tiku/cache.json
-      CHAOXING_TIKU_EXPORT_BANK: 'true'
 
-      # ---------------- 通知(可选) ----------------
       CHAOXING_NOTIFY_PROVIDER: ${{ secrets.NOTIFY_PROVIDER }}
       CHAOXING_NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
       CHAOXING_NOTIFY_TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
+      QR_TIMEOUT: ${{ github.event.inputs.qr_timeout || '300' }}
+      QR_UPLOAD: ${{ github.event.inputs.qr_upload != 'false' }}
 
     steps:
-      - name: 拷贝代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: 设置python环境
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
           cache: pip
 
-      - name: 安装依赖包
-        run: pip install -r ./requirements.txt
+      - name: 安装依赖
+        run: python -m pip install -r requirements.txt
 
-      - name: 自检(题库与配置单测)
-        # 自检只做提示: 单测失败不该挡住刷课与题库回写(它曾经真的挡住过一整轮)
-        continue-on-error: true
+      - name: 生成配置
+        run: python scripts/gen_config.py --template config_template.ini --out config.ini
+
+      - name: 导入题库
+        env:
+          BANK_URL: ${{ github.event.inputs.bank_url }}
+        if: env.BANK_URL != ''
         run: |
-          python -m unittest discover -s tests -t . || \
-            echo "::warning::自检未通过, 已继续执行刷课(请把这一步的日志发给维护者)"
+          curl -fsSL --globoff --proto '=http,https' --proto-redir '=http,https' --output "$RUNNER_TEMP/import_bank" -- "$BANK_URL"
+          python scripts/tiku_tool.py import --bank tiku/bank.json --input "$RUNNER_TEMP/import_bank" --output "$RUNNER_TEMP/imported-bank.json"
+          cp "$RUNNER_TEMP/imported-bank.json" tiku/bank.json
 
-      - name: 生成 config.ini(从环境变量/secrets)
-        run: |
-          python scripts/gen_config.py --template config_template.ini --out config.ini --check
-          python scripts/gen_config.py --template config_template.ini --out config.ini
-
-      - name: 导入题库(可选, 仅手动触发填了 bank_url 时)
-        if: ${{ github.event.inputs.bank_url != '' }}
-        run: |
-          curl -fsSL "${{ github.event.inputs.bank_url }}" -o /tmp/import_bank
-          python scripts/tiku_tool.py import --bank tiku/bank.json --input /tmp/import_bank
-
-      - name: 登录方式判断(扫码 / cookie)
+      - name: 准备登录
         id: login
         run: |
           mode="$CHAOXING_LOGIN_MODE"
-          if [ "$mode" = "auto" ]; then
-            if [ -n "$CHAOXING_COOKIE" ]; then mode="cookie"; else mode="password"; fi
+          if [[ "$mode" == auto ]]; then
+            if [[ -n "$CHAOXING_COOKIE" ]]; then mode=cookie; else mode=password; fi
           fi
+          case "$mode" in
+            cookie) python scripts/qr_login.py --write-cookie "$CHAOXING_COOKIE" ;;
+            qr)
+              qr_args=(--prepare --timeout "$QR_TIMEOUT")
+              if [[ "$QR_UPLOAD" == false ]]; then qr_args+=(--no-upload); fi
+              python scripts/qr_login.py "${qr_args[@]}"
+              ;;
+            password) ;;
+            *) echo "::error::未知的登录方式"; exit 1 ;;
+          esac
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          if [ "$mode" = "cookie" ]; then
-            python scripts/qr_login.py --write-cookie "$CHAOXING_COOKIE"
-          elif [ "$mode" = "qr" ]; then
-            # 先生成二维码(这一步会很快结束, 图片/链接立刻在运行摘要与日志里可见), 下一步再等扫码
-            extra=""
-            if [ "${{ github.event.inputs.qr_upload }}" = "false" ]; then extra="--no-upload"; fi
-            python scripts/qr_login.py --prepare --timeout "${{ github.event.inputs.qr_timeout || '300' }}" $extra
-          else
-            echo "使用账号密码登录"
-          fi
 
-      - name: 等待扫码确认(login=qr)
+      - name: 等待扫码
         if: steps.login.outputs.mode == 'qr'
-        run: |
-          python scripts/qr_login.py --wait --timeout "${{ github.event.inputs.qr_timeout || '300' }}"
-          echo "登录完成, 接下来用 cookie 刷课"
+        run: python scripts/qr_login.py --wait --timeout "$QR_TIMEOUT"
 
-      - name: 运行刷课
-        if: ${{ github.event.inputs.dry_run != 'true' }}
+      - name: 运行课程任务
         env:
-          # 扫码 / cookie 登录过就用 cookie；cookie 失效时程序会自动回退到账号密码
           CHAOXING_USE_COOKIES: ${{ steps.login.outputs.mode != 'password' }}
         run: |
-          # 账号密码通过环境变量(gen_config.py 也会写进 config.ini)传给程序:
-          # 放在命令行里会被 shell 引号/特殊字符改坏(密码含 % " \ $ 等字符时尤其危险)
-          args="--config config.ini -l \"$CHAOXING_COURSE_LIST\""
-          if [ "${{ steps.login.outputs.mode }}" != "password" ]; then
-            args="$args --use-cookies"
+          if [[ "$DRY_RUN" == true ]]; then
+            python scripts/tiku_tool.py stats
+            python main.py --config config.ini --list-courses
+          else
+            python main.py --config config.ini
           fi
-          echo "登录方式: ${{ steps.login.outputs.mode }}"
-          python main.py $args
 
-      - name: 干跑(登录 + 打印课程表, 不刷课)
-        if: ${{ github.event.inputs.dry_run == 'true' }}
-        run: |
-          python scripts/tiku_tool.py stats
-          echo "--- 课程表(把 courseId 填进 CHAOXING_COURSE_LIST; 也可以留空刷全部课程) ---"
-          python main.py --config config.ini --list-courses \
-            ${{ steps.login.outputs.mode != 'password' && '--use-cookies' || '' }} || true
-          echo "干跑结束: 上面就是你的 courseId; 去掉 dry_run 即可真正刷课"
+      - name: 生成运行摘要
+        if: ${{ !cancelled() }}
+        run: bash scripts/actions_summary.sh
 
-      - name: 运行摘要(题目命中情况一目了然)
-        if: always()
-        run: |
-          {
-            echo "## 本次运行摘要"
-            echo ""
-            echo "| 项 | 值 |"
-            echo "| --- | --- |"
-            echo "| 题库 provider | \`$CHAOXING_TIKU_PROVIDER\` |"
-            echo "| 是否提交章节检测 | \`${CHAOXING_TIKU_SUBMIT:-false}\` |"
-            echo "| 干跑 | \`${{ github.event.inputs.dry_run == 'true' }}\` |"
-            echo ""
-            echo "### 题库现状"
-            echo '```'
-            python scripts/tiku_tool.py stats 2>&1 || true
-            echo '```'
-            echo ""
-            echo "### 命中与覆盖率(日志摘录)"
-            echo '```'
-            grep -aE "题库已启用|本地题库已加载|章节检测题库覆盖率|从缓存中获取答案|获取答案失败" chaoxing.log 2>/dev/null | tail -n 25 || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: 上传题库/缓存给回写作业(并行运行时由回写作业串行合并)
-        if: always()
+      - name: 上传题库状态
+        id: tiku
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: tiku-state-${{ github.run_id }}
-          path: tiku/
+          path: |
+            tiku/bank.json
+            tiku/cache.json
           if-no-files-found: ignore
+          overwrite: true
 
-      - name: 上传运行日志与二维码
-        if: always()
+      - name: 上传运行日志
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: chaoxing-log-${{ github.run_id }}
@@ -227,59 +176,33 @@ jobs:
             qr.png
             courses.txt
           if-no-files-found: ignore
+          overwrite: true
 
-      - name: 失败时输出日志尾部
+      - name: 显示失败日志
         if: failure()
         run: tail -n 100 chaoxing.log || true
 
-
-  # 题库回写: 唯一需要串行的部分 —— 多个刷课运行同时结束时, 这里排队把答案合并回题库并提交
   WriteBack:
     needs: SpeedRun
-    if: always()
+    if: ${{ !cancelled() && needs.SpeedRun.outputs.tiku_artifact != '' && github.ref_type == 'branch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
-      group: tiku-writeback
-      cancel-in-progress: false
+      group: tiku-writeback-${{ github.ref }}
+      queue: max
     permissions:
       contents: write
     steps:
-      - name: 拷贝代码
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: 取回刷课产生的题库状态
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: tiku-state-${{ github.run_id }}
-          path: tiku/
+          path: ${{ runner.temp }}/tiku-state
 
-      - name: 设置python环境
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
 
-      - name: 缓存合并进题库
-        run: |
-          mkdir -p tiku
-          [ -f tiku/cache.json ] || echo '{}' > tiku/cache.json
-          python scripts/tiku_tool.py export --cache tiku/cache.json --bank tiku/bank.json
-
-      - name: 提交并推送(带重试, 避免与并行运行互相顶掉)
-        run: |
-          if [ -z "$(git status --porcelain tiku/)" ]; then
-            echo "题库无变化, 无需提交"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tiku/
-          git commit -m "chore(tiku): 自动回写题库与答案缓存 [skip ci]"
-          for i in 1 2 3 4 5; do
-            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
-            if git push origin "HEAD:${GITHUB_REF_NAME}"; then
-              echo "推送成功(第 $i 次)"; exit 0
-            fi
-            echo "推送失败, 3 秒后重试($i/5)"; sleep 3
-          done
-          echo "::warning::题库回写推送失败, 但刷课本身已完成"; exit 0
+      - name: 回写题库
+        run: python -m scripts.tiku_writeback "$RUNNER_TEMP/tiku-state"

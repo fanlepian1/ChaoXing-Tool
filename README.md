@@ -105,7 +105,7 @@ python main.py --config config.ini
 python -m unittest discover -s tests -t .
 ```
 
-Actions 的自检步骤也会运行这组测试，结果可以在该步骤的日志里查看。
+GitHub Actions 的「项目自检」工作流也会运行这组测试，结果可以在该工作流的日志里查看。
 
 ## 赞助
 

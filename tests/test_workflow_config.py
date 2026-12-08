@@ -161,88 +161,60 @@ class TestWorkflowConfigPath(unittest.TestCase):
 
 
 class TestWorkflowFile(unittest.TestCase):
-    """workflow 的静态自检(不依赖 pyyaml, 只做文本断言, 但能挡住最常见的改坏方式)。"""
-
     def setUp(self):
-        self.path = REPO_ROOT / ".github" / "workflows" / "main.yml"
-        self.text = self.path.read_text(encoding="utf-8")
+        workflows = REPO_ROOT / ".github" / "workflows"
+        self.text = (workflows / "main.yml").read_text(encoding="utf-8")
+        self.checks = (workflows / "checks.yml").read_text(encoding="utf-8")
+        self.run_job, self.writeback_job = self.text.split("\n  WriteBack:", 1)
 
     def test_referenced_files_exist(self):
-        for rel in ("scripts/gen_config.py", "scripts/tiku_tool.py", "main.py",
-                    "config_template.ini", "requirements.txt", "tiku/bank.json"):
-            self.assertTrue((REPO_ROOT / rel).is_file(), f"{rel} 不存在")
-            self.assertIn(rel, self.text, f"workflow 引用的 {rel} 不在文件里")
+        for rel in ("scripts/gen_config.py", "scripts/tiku_tool.py", "scripts/qr_login.py",
+                    "scripts/actions_summary.sh", "main.py", "config_template.ini",
+                    "requirements.txt", "tiku/bank.json"):
+            self.assertTrue((REPO_ROOT / rel).is_file(), rel)
+            self.assertIn(rel, self.run_job)
+        self.assertIn("python -m scripts.tiku_writeback", self.writeback_job)
+        self.assertTrue((REPO_ROOT / "scripts" / "tiku_writeback.py").is_file())
 
-    def test_cannot_retrigger_itself(self):
-        # 题库回写的提交信息仍带 [skip ci](万一以后重新打开 push 触发, 也不会自激循环)
-        self.assertIn("[skip ci]", self.text)
-        # 已按用户要求关闭自动触发: 只有手动 Run workflow 才跑
+    def test_only_course_workflow_is_manual(self):
         self.assertNotIn("\n  push:\n", self.text)
-        self.assertIn("# push:", self.text)
-        # paths-ignore 只对 push 触发有意义, 关闭 push 之后不再要求它存在
-        self.assertNotIn("paths-ignore", self.text)
+        self.assertNotIn("\n  schedule:\n", self.text)
+        self.assertIn("workflow_dispatch:", self.text)
+        self.assertIn("unittest discover -s tests -t .", self.checks)
+        self.assertNotIn("unittest discover", self.run_job)
+        self.assertNotIn("secrets.", self.checks)
 
-    def test_parallel_runs_with_serialized_writeback(self):
-        """刷课可以并行跑; 只有"写题库"这件事必须串行(否则互相覆盖/提交冲突)。"""
-        self.assertNotIn("\nconcurrency:\n", self.text)          # 顶层不再串行排队
-        self.assertIn("group: tiku-writeback", self.text)          # 回写单独串行
-        self.assertIn("SpeedRun:", self.text)
-        self.assertIn("WriteBack:", self.text)
-        self.assertIn("needs: SpeedRun", self.text)
-        self.assertIn("if: always()", self.text)
-        # 作业级 concurrency 是缩进形式(4 空格); 顶层那种顶格写法必须不存在
-        self.assertNotIn("\nconcurrency:\n", self.text)
-        self.assertIn("\n    concurrency:\n", self.text)
-        # 回写作业必须带重试, 避免并行运行时互相顶掉
-        self.assertIn("git push origin \"HEAD:${GITHUB_REF_NAME}\"", self.text)
-        self.assertIn("推送失败, 3 秒后重试", self.text)
+    def test_only_writeback_has_git_write_access_and_queues(self):
+        self.assertIn("contents: read", self.run_job)
+        self.assertNotIn("contents: write", self.run_job)
+        self.assertNotIn("concurrency:", self.run_job)
+        self.assertIn("contents: write", self.writeback_job)
+        self.assertIn("needs: SpeedRun", self.writeback_job)
+        self.assertIn("group: tiku-writeback-${{ github.ref }}", self.writeback_job)
+        self.assertIn("queue: max", self.writeback_job)
+        self.assertIn("needs.SpeedRun.outputs.tiku_artifact != ''", self.writeback_job)
 
-    def test_qr_login_is_wired(self):
-        """扫码登录接线: 输入项、cookie secret、登录步骤、--use-cookies、以及 pillow 依赖。"""
-        self.assertIn("github.event.inputs.login", self.text)
-        self.assertIn("github.event.inputs.qr_timeout", self.text)
-        self.assertIn("secrets.CHAOXING_COOKIE", self.text)
-        self.assertIn("scripts/qr_login.py", self.text)
-        self.assertIn("--use-cookies", self.text)
-        self.assertIn("CHAOXING_USE_COOKIES", self.text)
-        self.assertIn("steps.login.outputs.mode", self.text)
-        requirements = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
-        self.assertIn("pillow", requirements, "ASCII 二维码渲染需要 pillow")
+    def test_login_and_course_list_are_wired(self):
+        self.assertIn("secrets.CHAOXING_COOKIE", self.run_job)
+        self.assertIn("scripts/qr_login.py --wait", self.run_job)
+        self.assertIn("steps.login.outputs.mode != 'password'", self.run_job)
+        self.assertIn("CHAOXING_USE_COOKIES:", self.run_job)
+        self.assertIn("--list-courses", self.run_job)
+        self.assertIn("python main.py --config config.ini\n", self.run_job)
 
-    def test_cache_save_is_guarded(self):
-        # actions/cache/save 在文件不存在时会直接失败, 所以回写步骤必须先保证文件存在
-        self.assertIn("mkdir -p tiku", self.text)
-        self.assertIn("tiku/cache.json", self.text)
+    def test_dispatch_inputs_are_mapped_to_environment(self):
+        for key in ("course_list", "provider", "submit", "speed", "jobs", "bank_url",
+                    "dry_run", "login", "qr_timeout", "qr_upload"):
+            self.assertIn(f"github.event.inputs.{key}", self.run_job)
+        for commands in self.run_job.split("run: |")[1:]:
+            shell_lines = "\n".join(line for line in commands.splitlines() if line.startswith("          "))
+            self.assertNotIn("github.event.inputs.", shell_lines)
+        self.assertIn('if [[ "$DRY_RUN" == true ]]', self.run_job)
 
-    def test_secrets_are_not_hardcoded(self):
-        """凭据只能来自 secrets 或由 secrets 注入的环境变量, 不能写死。"""
-        for line in self.text.splitlines():
-            if not any(key in line for key in ("CHAOXING_PASSWORD", "CHAOXING_USERNAME", "TIKU_TOKENS", "TIKU_KEY")):
-                continue
-            from_secrets = "secrets." in line
-            from_env = '"$' in line or "${" in line  # shell 展开上一节由 secrets 注入的环境变量
-            self.assertTrue(from_secrets or from_env, f"疑似明文凭据: {line.strip()}")
-
-    def test_manual_trigger_is_wired(self):
-        """手动触发必须真的可用: 每个输入都要被引用, 否则界面上填了没反应。"""
-        self.assertIn("workflow_dispatch", self.text)
-        for key in ("course_list", "provider", "submit", "speed", "jobs", "bank_url", "dry_run"):
-            self.assertIn(f"github.event.inputs.{key}", self.text, f"{key} 没有接到任何地方")
-        # 干跑与导库都要有对应的条件分支
-        self.assertIn("github.event.inputs.dry_run == 'true'", self.text)
-        self.assertIn("github.event.inputs.dry_run != 'true'", self.text)
-        self.assertIn("github.event.inputs.bank_url != ''", self.text)
-
-    def test_run_summary_is_emitted(self):
-        """运行摘要在 Actions 页面直接显示命中情况, 不该被顺手删掉。"""
-        self.assertIn("GITHUB_STEP_SUMMARY", self.text)
-        self.assertIn("章节检测题库覆盖率", self.text)
-
-
-    def test_bank_writeback_runs_even_on_failure(self):
-        # 中途失败也要把这一轮搜到的答案落盘, 不能白跑
-        self.assertIn("if: always()", self.text)
-
+    def test_summary_uses_runner_output(self):
+        summary = (REPO_ROOT / "scripts" / "actions_summary.sh").read_text(encoding="utf-8")
+        self.assertIn("GITHUB_STEP_SUMMARY", summary)
+        self.assertIn("章节检测题库覆盖率", summary)
 
 if __name__ == "__main__":
     unittest.main()

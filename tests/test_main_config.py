@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 import pathlib
+from contextlib import chdir
 from pathlib import Path
 from unittest import mock
 
@@ -54,7 +55,8 @@ class TestListCoursesWiring(unittest.TestCase):
         fake_chaoxing.login.return_value = {"status": True, "msg": "ok"}
         fake_chaoxing.get_course_list.return_value = courses
 
-        with mock.patch.object(main_module, "init_config",
+        with tempfile.TemporaryDirectory() as tmpdir, chdir(tmpdir), \
+                mock.patch.object(main_module, "init_config",
                               return_value=({"username": "u", "password": "p",
                                              "list_courses": True}, {}, {})), \
                 mock.patch.object(main_module, "init_chaoxing", return_value=fake_chaoxing), \
@@ -64,6 +66,7 @@ class TestListCoursesWiring(unittest.TestCase):
                 mock.patch.object(main_module, "process_course") as fake_process, \
                 mock.patch.object(main_module, "logger") as fake_logger:
             main_module.main()
+            self.assertIn("268053034", Path("courses.txt").read_text(encoding="utf-8"))
 
         self.assertFalse(fake_process.called, "只列课程时不该开始刷课")
         logged = " ".join(str(call) for call in fake_logger.info.call_args_list)
