@@ -440,16 +440,21 @@ def _completion_fields(div_tag, question_id: str) -> Optional[list[str]]:
     prefix = f"answerEditor{question_id}"
     # UEditor 初始化前可能只有 script 的 id，初始化后才生成 textarea。
     names = set()
+    editor_call = re.compile(rf"""(?:getEditor|initEditor)\(\s*['"]({re.escape(prefix)}\d+)['"]""")
     for element in div_tag.find_all(["textarea", "input", "script"]):
         name = element.get("name") or element.get("id", "")
         if name.startswith(prefix) and name[len(prefix):].isdigit():
             names.add(name)
+        if element.name == "script" and element.get("type") != "text/plain":
+            names.update(editor_call.findall(element.string or ""))
     if not size and not names:
         return None
     raw_count = size.get("value", "").strip() if size else str(len(names))
-    if not raw_count.isdecimal() or not 1 <= int(raw_count) <= 1000:
+    if not raw_count.isdecimal() or not 1 <= int(raw_count) <= 1000 or len(names) > 1000:
         return []
-    fields = [f"{prefix}{index}" for index in range(1, int(raw_count) + 1)]
+    # 部分页面隐藏域仍是初值 1，以完整、连续的实际编辑器序列为准。
+    count = max(int(raw_count), len(names))
+    fields = [f"{prefix}{index}" for index in range(1, count + 1)]
     if names and names != set(fields):
         return []
     return fields

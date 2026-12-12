@@ -76,10 +76,23 @@ def check_judgement_words_only(answer, true_list, false_list):
     return _judgement_sides(answer, true_list, false_list, include_english=False)
 
 
+def completion_count(fields, title: str = "") -> int:
+    """单个编辑器可能对应题干里的多处空白，多个编辑器则按实际字段数作答。"""
+    if fields is not None and len(fields) != 1:
+        return len(fields)
+    return max(1, len(re.findall(r"[_＿]{2,}", title)))
+
+
 def completion_parts(answer, count: int) -> list[str]:
-    """每空一行，保留答案内部的空格、逗号和数学符号。"""
+    """优先使用独立答案。旧题库的单行答案仅在分隔明确且数量吻合时拆分。"""
     if isinstance(answer, str):
         answer = answer.strip().splitlines()
+        if count > 1 and len(answer) == 1:
+            line = answer[0]
+            if re.search(r"[、；;|]", line):
+                answer = re.split(r"[、；;|]", line)
+            elif re.fullmatch(r"[\u3400-\u9fff]+(?:\s+[\u3400-\u9fff]+)+", line):
+                answer = line.split()
     if not isinstance(answer, list) or len(answer) != count:
         return []
     if not all(isinstance(part, str) and part.strip() for part in answer):
@@ -87,13 +100,13 @@ def completion_parts(answer, count: int) -> list[str]:
     return [part.strip() for part in answer]
 
 
-def check_completion(answer, blank_fields=None):
-    if blank_fields is not None:
-        return bool(completion_parts(answer, len(blank_fields)))
-    return bool(answer)
+def check_completion(answer, blank_fields=None, title=""):
+    if blank_fields is None and not title:
+        return bool(answer)
+    return bool(completion_parts(answer, completion_count(blank_fields, title)))
 
 
-def check_answer(answer, type, tiku, blank_fields=None):
+def check_answer(answer, type, tiku, blank_fields=None, title=""):
     if type == 'single':
         if check_single(answer) and check_judgement_words_only(answer, tiku.true_list, tiku.false_list) == -1:
             return True
@@ -101,7 +114,7 @@ def check_answer(answer, type, tiku, blank_fields=None):
         if check_multiple(answer) and check_judgement_words_only(answer, tiku.true_list, tiku.false_list) == -1:
             return True
     elif type == 'completion':
-        return check_completion(answer, blank_fields)
+        return check_completion(answer, blank_fields, title)
     elif type == 'judgement':
         if check_judgement(answer, tiku.true_list, tiku.false_list) != -1:
             return True

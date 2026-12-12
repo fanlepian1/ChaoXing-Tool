@@ -17,7 +17,9 @@ import requests
 from openai import OpenAI
 from urllib3 import disable_warnings, exceptions
 
-from api.answer_check import BUILTIN_FALSE_SYNONYMS, BUILTIN_TRUE_SYNONYMS, check_answer
+from api.answer_check import (
+    BUILTIN_FALSE_SYNONYMS, BUILTIN_TRUE_SYNONYMS, check_answer, completion_count, completion_parts,
+)
 from api.logger import logger
 from api.tiku_bank import (
     DEFAULT_BANK_PATH,
@@ -196,10 +198,12 @@ def _usable_answer(answer, q_info, provider):
     kind = q_info.get("type")
     if kind == "completion" and isinstance(answer, str):
         rejected = _rejected_completions().get(compact_text(q_info.get("title")), ())
-        if answer.strip() in rejected:
+        count = completion_count(q_info.get("blank_fields"), q_info.get("title", ""))
+        parts = completion_parts(answer, count)
+        if answer.strip() in rejected or (parts and any(completion_parts(old, count) == parts for old in rejected)):
             logger.info("已跳过批改记录中的错误填空答案")
             return False
-    return not kind or check_answer(answer, kind, provider, q_info.get("blank_fields"))
+    return not kind or check_answer(answer, kind, provider, q_info.get("blank_fields"), q_info.get("title", ""))
 
 
 # TODO: 重构此部分代码，将此类改为抽象类，加载题库方法改为静态方法，禁止直接初始化此类
@@ -1124,17 +1128,15 @@ class TikuAdapter(Tiku):
         self.api = self.url
 
 def _completion_prompt(q_info: dict) -> str:
-    fields = q_info.get("blank_fields")
-    instruction = f"共 {len(fields)} 空，" if fields else ""
-    instruction += "请按空位顺序作答。每空对应 Answer 数组中的一个字符串。"
     title = q_info.get("title", "")
-    if fields and len(fields) == 1 and len(re.findall(r"_{2,}", title)) > 1:
-        instruction = "题干有多处空白但只有一个输入框，请用顿号依次连接所缺词语，合成一个字符串，不要重复题干中的文字。"
+    count = completion_count(q_info.get("blank_fields"), title)
+    instruction = (f"共 {count} 空，请按题干顺序只给出各空缺失的内容，不要重复空格前后的文字。"
+                   f"Answer 数组必须包含 {count} 个字符串，每空一项。")
     rejected = _rejected_completions().get(compact_text(title))
     if rejected:
         instruction += f"以下答案已被判错，请避免重复：{json.dumps(sorted(rejected), ensure_ascii=False)}。"
-    return (f"本题为填空题，{instruction}"
-            '只输出 JSON，格式为 {"Answer": ["答案"]}。')
+    example = {"Answer": [f"答案{i+1}" for i in range(count)]}
+    return f"本题为填空题，{instruction}只输出 JSON，格式为 {json.dumps(example, ensure_ascii=False)}。"
 
 
 def _model_answer_text(response: dict) -> Optional[str]:

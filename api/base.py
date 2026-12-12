@@ -16,7 +16,7 @@ from requests.adapters import HTTPAdapter
 from tqdm import tqdm
 
 from api.answer import *
-from api.answer_check import completion_parts, cut
+from api.answer_check import completion_count, completion_parts, cut
 from api.cipher import AESCipher
 from api.config import GlobalConst as gc
 from api.cookies import save_cookies, use_cookies
@@ -975,15 +975,19 @@ class Chaoxing:
             query_delay = self.kwargs.get("query_delay", 0)
             time.sleep(query_delay)
             res = self.tiku.query(q, pending_cache=pending)
-            if blank_fields:
-                parts = completion_parts(res, len(blank_fields))
+            if q["type"] == "completion":
+                fields = blank_fields or [f'answer{q["id"]}']
+                count = completion_count(fields, q["title"])
+                parts = completion_parts(res, count)
                 if parts:
-                    q["answerField"].update(zip(blank_fields, parts, strict=True))
+                    # 部分课程把多处空白做成一个输入框，批改页用空格分隔各项。
+                    values = [" ".join(parts)] if len(fields) == 1 else parts
+                    q["answerField"].update(zip(fields, values, strict=True))
                     attempts[q["id"]] = (q["title"], res)
                     found_answers += 1
-                    logger.info(f"填空题 {q['id']} 已匹配 {len(parts)} 个空位")
+                    logger.info(f"填空题 {q['id']} 已将 {count} 项答案写入 {len(fields)} 个字段")
                 else:
-                    logger.warning(f"填空题 {q['id']} 需要 {len(blank_fields)} 个有效答案，跳过回填")
+                    logger.warning(f"填空题 {q['id']} 需要 {count} 个有效答案，跳过回填")
                 continue
             answer = ""
             if not res:
@@ -1032,11 +1036,6 @@ class Chaoxing:
                             answer = best_option_by_similarity(t_res[0], options_list, threshold=0.8)
                 elif q["type"] == "judgement":
                     answer = "true" if self.tiku.judgement_select(res) else "false"
-                elif q["type"] == "completion":
-                    if isinstance(res, list):
-                        answer = "".join(res)
-                    elif isinstance(res, str):
-                        answer = res
                 else:
                     # 其他类型直接使用答案 （目前仅知有简答题，待补充处理）
                     answer = res

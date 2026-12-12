@@ -46,9 +46,10 @@ class TestCompletionForm(unittest.TestCase):
         wrong = {compact_text(question["title"]): {"旧答案"}}
         with patch("api.answer._rejected_completions", return_value=wrong):
             prompt = _completion_prompt(question)
-            self.assertIn("一个字符串", prompt)
+            self.assertIn("2 空", prompt)
+            self.assertIn('["答案1", "答案2"]', prompt)
             self.assertIn("旧答案", prompt)
-            self.assertNotIn("每空对应", prompt)
+            self.assertNotIn("合成一个字符串", prompt)
 
     def run_form(self, html, answers, submit=False):
         session = Mock()
@@ -95,6 +96,44 @@ class TestCompletionForm(unittest.TestCase):
         self.assertEqual(data["answerEditor1231"], "New York")
         self.assertEqual(data["answerEditor1232"], "3.14")
         self.assertEqual(data["pyFlag"], "")
+
+    def test_four_gaps_one_editor_uses_space_separated_key(self):
+        html = completion_html(1, '<textarea name="answerEditor1231"></textarea>').replace(
+            "测试题____", "____相统一、____相统一、____相统一、____相统一。")
+        parts = ["思想性与实践性", "社会性与协同性", "统一性与多样性", "主导性与主体性"]
+        for separator in ("\n", "、", " "):
+            data = self.run_form(html, [separator.join(parts)])
+            self.assertEqual(data["answerEditor1231"], " ".join(parts))
+            self.assertEqual(data["tiankongsize123"], "1")
+            self.assertNotIn("answerEditor1232", data)
+        data = self.run_form(html, ["思想性与实践性"], submit=True)
+        self.assertNotIn("answerEditor1231", data)
+        self.assertEqual(data["pyFlag"], "1")
+
+    def test_more_real_editors_than_initial_count_and_legacy_delimiters(self):
+        html = completion_html(1, """
+          <textarea name="answerEditor1231"></textarea>
+          <script>UE.getEditor("answerEditor1233"); UE.getEditor('answerEditor1232');</script>
+          <textarea name="answerEditor1234"></textarea>
+        """).replace("测试题____", "____、____、____、____")
+        for answer in ("甲、乙、丙、丁", "甲 乙 丙 丁", "甲\n乙\n丙\n丁"):
+            data = self.run_form(html, [answer])
+            self.assertEqual(data["tiankongsize123"], "4")
+            self.assertEqual([data[f"answerEditor123{i}"] for i in range(1, 5)], list("甲乙丙丁"))
+
+    def test_one_editor_does_not_split_punctuation_inside_one_answer(self):
+        data = self.run_form(completion_html(1, ""), ["观念、行为和习惯"])
+        self.assertEqual(data["answerEditor1231"], "观念、行为和习惯")
+
+    def test_rejected_multi_answer_cannot_return_with_different_separator(self):
+        question = dict(title="____和____", type="completion", blank_fields=["one"])
+        provider = Tiku()
+        provider._query = Mock(return_value="甲\n乙")
+        with patch("api.answer._rejected_completions", return_value={compact_text(question["title"]): {"甲、乙"}}), \
+                patch("api.answer.CacheDAO") as cache:
+            cache.return_value.get_cache.return_value = "甲 乙"
+            self.assertIsNone(provider.query(question))
+            cache.return_value.add_cache.assert_not_called()
 
     def test_incomplete_answers_or_editors_do_not_count_towards_coverage(self):
         for editors, answer in [("", "甲"), ("", "甲\n\n乙"), ("", "甲\n乙\n丙"),
