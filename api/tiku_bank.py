@@ -78,6 +78,7 @@ TIKU_ENV_ALIASES = {
 DEFAULT_TIKU_CONFIG: dict = {
     "provider": "",               # 留空=不启用题库; auto=按已配置的凭据自动组回退链
     "submit": "false",
+    "skip_answered": "false",
     "cover_rate": "0.9",
     "delay": "1.0",
     "true_list": "正确,对,√,是,true,t,yes,y,1",

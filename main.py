@@ -120,6 +120,8 @@ def parse_args():
     tiku_group.add_argument("--no-tiku", action="store_true", help="强制关闭题库")
     tiku_group.add_argument("--tiku-submit", type=str_to_bool, default=None, nargs="?", const=True,
                             help="是否提交章节检测答案(true/false)")
+    tiku_group.add_argument("--tiku-skip-answered", type=str_to_bool, default=None, nargs="?", const=True,
+                            help="跳过已填写的题目并保留原答案，默认 false")
     tiku_group.add_argument("--tiku-cover-rate", type=float, default=None, help="最低题库覆盖率")
     tiku_group.add_argument("--tiku-delay", type=float, default=None, help="每题查询间隔(秒)")
     tiku_group.add_argument("--tiku-tokens", type=str, default=None, help="言溪/LIKE知识库的 token, 逗号分隔")
@@ -268,6 +270,8 @@ def build_tiku_config_from_args(args) -> dict:
             conf[conf_key] = str(value).strip()
     if getattr(args, "tiku_submit", None) is not None:
         conf["submit"] = "true" if args.tiku_submit else "false"
+    if getattr(args, "tiku_skip_answered", None) is not None:
+        conf["skip_answered"] = "true" if args.tiku_skip_answered else "false"
     if getattr(args, "tiku_cover_rate", None) is not None:
         conf["cover_rate"] = args.tiku_cover_rate
     if getattr(args, "tiku_delay", None) is not None:

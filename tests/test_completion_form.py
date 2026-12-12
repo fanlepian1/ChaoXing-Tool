@@ -4,9 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from api.answer import AI, CacheDAO, Tiku, TikuFallback
+from api.answer import AI, CacheDAO, Tiku, TikuFallback, _completion_prompt
 from api.base import Chaoxing, SessionManager, StudyResult
 from api.decode import decode_questions_info
+from api.tiku_bank import compact_text
 
 
 def completion_html(count, editors):
@@ -25,6 +26,30 @@ def completion_html(count, editors):
 
 
 class TestCompletionForm(unittest.TestCase):
+    def test_rejected_answer_skips_local_cache_and_first_provider(self):
+        question = dict(title="题干____", type="completion", blank_fields=["field"])
+        first, second = Tiku(), Tiku()
+        first.query_local = Mock(return_value="旧答案")
+        first._query = Mock(return_value="旧答案")
+        second._query = Mock(return_value="新答案")
+        wrong = {compact_text(question["title"]): {"旧答案"}}
+        with patch("api.answer._rejected_completions", return_value=wrong), patch("api.answer.CacheDAO") as cache:
+            cache.return_value.get_cache.return_value = "旧答案"
+            self.assertEqual(TikuFallback([first, second]).query(question), "新答案")
+            cache.return_value.add_cache.assert_called_once_with(question["title"], "新答案")
+            self.assertIsNone(first.query(question))
+            self.assertEqual(cache.return_value.add_cache.call_count, 1)
+            self.assertEqual(first.query(dict(question, title="另一题____")), "旧答案")
+
+    def test_multiple_gaps_in_one_editor(self):
+        question = dict(title="____相统一、____相统一", type="completion", blank_fields=["field"])
+        wrong = {compact_text(question["title"]): {"旧答案"}}
+        with patch("api.answer._rejected_completions", return_value=wrong):
+            prompt = _completion_prompt(question)
+            self.assertIn("一个字符串", prompt)
+            self.assertIn("旧答案", prompt)
+            self.assertNotIn("每空对应", prompt)
+
     def run_form(self, html, answers, submit=False):
         session = Mock()
         session.get.return_value.status_code = 200

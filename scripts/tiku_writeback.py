@@ -7,7 +7,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from api.tiku_bank import DEFAULT_BANK_PATH, DEFAULT_CACHE_PATH, LocalBank, collect_entries
+from api.tiku_bank import (
+    DEFAULT_BANK_PATH, DEFAULT_CACHE_PATH, LocalBank, answer_to_text, collect_entries, compact_text,
+)
 
 BANK = Path(DEFAULT_BANK_PATH)
 CACHE = Path(DEFAULT_CACHE_PATH)
@@ -44,7 +46,7 @@ def changes_since(base, incoming):
     return {key: value for key, value in incoming.items() if base.get(key) != value}
 
 
-def apply_run_changes(base_bank, bank_changes, base_cache, cache_changes):
+def apply_run_changes(base_bank, bank_changes, base_cache, cache_changes, rejected=()):
     bank = LocalBank(BANK, fuzzy=False, reload_interval=0)
     bank.load()
     if bank.failed_paths:
@@ -53,17 +55,24 @@ def apply_run_changes(base_bank, bank_changes, base_cache, cache_changes):
     current_cache = cache_entries(read_json(CACHE))
 
     # 同一题在分支上已有更新时保留分支版本，其他题照常合并。
+    blocked = {(compact_text(title), answer) for title, answer in rejected}
     imports = [entry for key, entry in bank_changes.items()
-               if current_bank.get(key) == base_bank.get(key)]
+               if current_bank.get(key) == base_bank.get(key) and (key, entry["answer"]) not in blocked]
     new_cache = {key: value for key, value in cache_changes.items()
-                 if current_cache.get(key) == base_cache.get(key)}
+                 if current_cache.get(key) == base_cache.get(key)
+                 and (compact_text(key), answer_to_text(value)) not in blocked}
+    removed = False
+    for title, wrong in rejected:
+        if current_cache.get(title) == base_cache.get(title) == wrong:
+            del current_cache[title]
+            removed = True
     if imports:
         bank.merge(imports)
     result = bank.merge(new_cache, source=f"cache:{CACHE.name}", overwrite="auto")
     if imports or result["added"] or result["overwritten"]:
         if bank.save() is None:
             raise OSError(bank.last_refusal)
-    if new_cache:
+    if new_cache or removed:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         current_cache.update(new_cache)
         CACHE.write_text(json.dumps(current_cache, ensure_ascii=False, indent=4), encoding="utf-8")
@@ -81,7 +90,14 @@ def write_back(artifact, ref):
     base_cache = cache_entries(checkout_json(CACHE))
     bank_changes = changes_since(base_bank, bank_entries(read_json(artifact / BANK.name)))
     cache_changes = changes_since(base_cache, cache_entries(read_json(artifact / CACHE.name)))
-    if not bank_changes and not cache_changes:
+    grade_log = artifact / "graded-wrong.jsonl"
+    rejected = set()
+    if grade_log.is_file():
+        for line in grade_log.read_text(encoding="utf-8").splitlines():
+            pair = json.loads(line)
+            if isinstance(pair, list) and len(pair) == 2 and all(isinstance(s, str) and s for s in pair):
+                rejected.add(tuple(pair))
+    if not bank_changes and not cache_changes and not rejected:
         print("本轮题库无变化")
         return
 
@@ -92,7 +108,7 @@ def write_back(artifact, ref):
         if git("fetch", "--no-tags", "--depth=1", "origin", ref, check=False).returncode:
             continue
         git("checkout", "--detach", "FETCH_HEAD")
-        apply_run_changes(base_bank, bank_changes, base_cache, cache_changes)
+        apply_run_changes(base_bank, bank_changes, base_cache, cache_changes, rejected)
         if not git("status", "--porcelain", "--", str(BANK), str(CACHE), capture=True).stdout:
             print("当前分支已包含本轮变更，或已有更新的答案")
             return

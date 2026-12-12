@@ -7,6 +7,7 @@ import shutil
 import tempfile
 import threading
 import time
+from functools import cache
 from pathlib import Path
 from re import sub
 from typing import Any, Optional
@@ -24,6 +25,7 @@ from api.tiku_bank import (
     LocalBank,
     answer_to_text,
     clean_title,
+    compact_text,
     split_paths,
 )
 
@@ -39,12 +41,13 @@ class CacheDAO:
     @Reference: https://github.com/SocialSisterYi/xuexiaoyi-to-xuexitong-tampermonkey-proxy
     """
     DEFAULT_CACHE_FILE = os.environ.get("CHAOXING_CACHE_FILE") or "cache.json"
+    _lock = threading.RLock()
 
     def __init__(self, file: Optional[str] = None):
         self.cache_file = Path(file or os.environ.get("CHAOXING_CACHE_FILE") or self.DEFAULT_CACHE_FILE)
-        self._lock = threading.RLock()
-        if not self.cache_file.is_file():
-            self._write_cache({})
+        with self._lock:
+            if not self.cache_file.is_file():
+                self._write_cache({})
 
     def _read_cache(self) -> dict:
         # 新增缓存文件读取的异常处理
@@ -142,16 +145,69 @@ class CacheDAO:
             data[question] = answer
             self._write_cache(data)
 
+    def apply_grades(self, attempts: dict, pending: dict, grades: dict) -> int:
+        """只收录本次确实使用且判对的外部答案，淘汰与错答一致的旧缓存。"""
+        rejected = {(title, answer) for qid, (title, answer) in attempts.items()
+                    if grades.get(qid) is False}
+        confirmed = {title: answer for qid, (title, answer) in attempts.items()
+                     if grades.get(qid) is True and pending.get(qid) == answer
+                     and (title, answer) not in rejected}
+        with self._lock:
+            data = self._read_cache()
+            removed = False
+            for title, answer in rejected:
+                if data.get(title) == answer:
+                    del data[title]
+                    removed = True
+            if confirmed or removed:
+                data.update(confirmed)
+                self._write_cache(data)
+            # Actions 在另一个 checkout 中合并变更。明确记录错答，不能把快照中
+            # 所有缺失的键都当成删除请求（缓存文件可能缺失或损坏）。
+            grade_log = os.environ.get("CHAOXING_GRADE_LOG")
+            if rejected and grade_log:
+                with Path(grade_log).open("a", encoding="utf-8") as stream:
+                    for pair in sorted(rejected):
+                        stream.write(json.dumps(pair, ensure_ascii=False) + "\n")
+        return len(confirmed)
+
 
 # 判断题默认选项表(配置文件未提供时兜底), 与 answer_check 的内置同义词共用一份定义
 DEFAULT_TRUE_LIST = list(BUILTIN_TRUE_SYNONYMS)
 DEFAULT_FALSE_LIST = list(BUILTIN_FALSE_SYNONYMS)
+
+
+@cache
+def _rejected_completions() -> dict[str, set[str]]:
+    """只排除同一题已判错的答案，不影响其他题使用相同词语。"""
+    path = Path(__file__).resolve().parents[1] / "tiku" / "rejected_completions.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        return {compact_text(title): {a.strip() for a in answers if isinstance(a, str)}
+                for title, answers in data.items() if isinstance(answers, list)}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.warning(f"读取填空错题记录失败：{exc}")
+        return {}
+
+
+def _usable_answer(answer, q_info, provider):
+    kind = q_info.get("type")
+    if kind == "completion" and isinstance(answer, str):
+        rejected = _rejected_completions().get(compact_text(q_info.get("title")), ())
+        if answer.strip() in rejected:
+            logger.info("已跳过批改记录中的错误填空答案")
+            return False
+    return not kind or check_answer(answer, kind, provider, q_info.get("blank_fields"))
+
 
 # TODO: 重构此部分代码，将此类改为抽象类，加载题库方法改为静态方法，禁止直接初始化此类
 class Tiku:
     CONFIG_PATH = os.path.join(os.getcwd(), "config.ini")  # TODO: 从运行参数中获取config路径
     DISABLE = False     # 停用标志
     SUBMIT = False      # 提交标志
+    SKIP_ANSWERED = False
     COVER_RATE = 0.8    # 覆盖率
     true_list = []
     false_list = []
@@ -195,6 +251,7 @@ class Tiku:
         if not self.DISABLE:
             # 设置提交模式(缺省值兜底: 配置里少写任何一项都不会再抛 KeyError)
             self.SUBMIT = str(self._conf.get('submit', 'false')).strip().lower() == 'true'
+            self.SKIP_ANSWERED = str(self._conf.get('skip_answered', 'false')).strip().lower() == 'true'
             try:
                 self.COVER_RATE = float(self._conf.get('cover_rate', 0.9))
             except (TypeError, ValueError):
@@ -247,7 +304,8 @@ class Tiku:
         """
         return None
 
-    def query(self,q_info:dict) -> Optional[str]:
+    def query(self, q_info: dict, *, pending_cache: Optional[dict] = None) -> Optional[str]:
+        """传入 pending_cache 时仅暂存外部答案，提交并批改后再写入缓存。"""
         if self.DISABLE:
             return None
 
@@ -260,28 +318,27 @@ class Tiku:
         logger.debug(f"处理后标题：{q_info['title']}")
 
         cache_dao = CacheDAO()
-        q_type = q_info.get('type')
 
         # 本地题库优先(不发网络请求): 命中就用它, 并把缓存里不一致的旧答案纠正过来
         local_answer = self.query_local(q_info)
         if local_answer:
             local_answer = local_answer.strip()
-            if not q_type or check_answer(local_answer, q_type, self, q_info.get("blank_fields")):
+            if _usable_answer(local_answer, q_info, self):
                 logger.info(f"从{self.name}(本地)获取答案：{q_info['title']} -> {local_answer}")
                 # 刻意不改写缓存: 缓存是"外部题库搜到的答案"的独立记录, 覆盖它会毁掉
                 # 唯一一份别的来源的答案(题库条目被删掉后就再也找不回来了)
                 return local_answer
-            logger.info(f"本地题库答案与题目类型不符，已忽略：{local_answer}")
+            logger.info(f"本地题库答案未通过校验，已忽略：{local_answer}")
         answer = cache_dao.get_cache(q_info['title'])
         if answer:
             answer = answer.strip()
             # 缓存里的答案也要过类型校验: 旧版本可能写进了与题型不符的答案(例如判断题里存了选项字母),
             # 那种答案会直接导致提交失败或错答, 这里丢弃并重新搜题。
             # 没有 type 的调用方(脚本/自定义题库)按旧行为直接采信, 不做类型判断。
-            if not q_type or check_answer(answer, q_type, self, q_info.get("blank_fields")):
+            if _usable_answer(answer, q_info, self):
                 logger.info(f"从缓存中获取答案：{q_info['title']} -> {answer}")
                 return answer
-            logger.warning(f"缓存中的答案与本题类型不符, 已忽略并重新搜题："
+            logger.warning(f"缓存中的答案未通过校验, 已忽略并重新搜题："
                            f"{q_info['title']} -> {answer}")
         try:
             answer = self._query(q_info)
@@ -292,11 +349,14 @@ class Tiku:
         if answer:
             answer = answer.strip()
             logger.info(f"从{self.name}获取答案：{q_info['title']} -> {answer}")
-            if not q_type or check_answer(answer, q_type, self, q_info.get("blank_fields")):
-                cache_dao.add_cache(q_info['title'], answer)
+            if _usable_answer(answer, q_info, self):
+                if pending_cache is None:
+                    cache_dao.add_cache(q_info['title'], answer)
+                else:
+                    pending_cache[q_info['id']] = answer
                 return answer
             else:
-                logger.info(f"从{self.name}获取到的答案类型与题目类型不符，已舍弃")
+                logger.info(f"从{self.name}获取到的答案未通过校验，已舍弃")
                 return None
 
         logger.error(f"从{self.name}获取答案失败：{q_info['title']}")
@@ -434,8 +494,7 @@ class TikuFallback(Tiku):
                 continue
             if not answer:
                 continue
-            q_type = q_info.get('type')
-            if not q_type or check_answer(answer, q_type, provider, q_info.get("blank_fields")):
+            if _usable_answer(answer, q_info, provider):
                 return answer
         return None
 
@@ -451,12 +510,11 @@ class TikuFallback(Tiku):
                 logger.info(f'{provider.name} 未命中，回退到下一个题库')
                 continue
 
-            # 若当前题库返回答案但类型不符，则继续回退。
-            if check_answer(answer, q_info['type'], provider, q_info.get("blank_fields")):
+            if _usable_answer(answer, q_info, provider):
                 logger.info(f'{provider.name} 命中答案')
                 return answer
 
-            logger.info(f'{provider.name} 返回答案类型不符，回退到下一个题库')
+            logger.info(f'{provider.name} 返回的答案未通过校验，回退到下一个题库')
         return None
 
     def check_llm_connection(self) -> bool:
@@ -1067,8 +1125,15 @@ class TikuAdapter(Tiku):
 
 def _completion_prompt(q_info: dict) -> str:
     fields = q_info.get("blank_fields")
-    count = f"共 {len(fields)} 空，" if fields else ""
-    return (f"本题为填空题，{count}请按空位顺序作答。每空对应 Answer 数组中的一个字符串，"
+    instruction = f"共 {len(fields)} 空，" if fields else ""
+    instruction += "请按空位顺序作答。每空对应 Answer 数组中的一个字符串。"
+    title = q_info.get("title", "")
+    if fields and len(fields) == 1 and len(re.findall(r"_{2,}", title)) > 1:
+        instruction = "题干有多处空白但只有一个输入框，请用顿号依次连接所缺词语，合成一个字符串，不要重复题干中的文字。"
+    rejected = _rejected_completions().get(compact_text(title))
+    if rejected:
+        instruction += f"以下答案已被判错，请避免重复：{json.dumps(sorted(rejected), ensure_ascii=False)}。"
+    return (f"本题为填空题，{instruction}"
             '只输出 JSON，格式为 {"Answer": ["答案"]}。')
 
 
@@ -1564,12 +1629,11 @@ class TikuLocal(Tiku):
         return self._normalize_answer_for_question(answer, q_info)
 
     def _query(self, q_info: dict) -> Optional[str]:
-        q_type = q_info.get('type')
         answer = self.query_local(q_info)
-        if answer and q_type and not check_answer(answer, q_type, self, q_info.get("blank_fields")):
+        if answer and not _usable_answer(answer, q_info, self):
             # 本地题库里的答案与题型不符(例如判断题存了选项字母): 不能因此短路后面的来源,
             # 否则明明有自建接口/外部题库可用, 却退化成随机作答。
-            logger.info(f'{self.name}本地答案与题型不符, 继续尝试其他来源: {answer}')
+            logger.info(f'{self.name}本地答案未通过校验, 继续尝试其他来源: {answer}')
             answer = None
         if not answer and self._api_url and not self._api_failed:
             api_answer = self._query_api(q_info)

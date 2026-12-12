@@ -8,19 +8,19 @@
 
 ## 在 GitHub Actions 中运行
 
-1. Fork 本仓库。在你的仓库里打开 **Settings → Secrets and variables → Actions → New repository secret**，添加 `CHAOXING_USERNAME»（学习通手机号）和 `CHAOXING_PASSWORD»（学习通密码）。也可以用下文的 [扫码和 Cookie 登录](#扫码和-cookie-登录)。
-2. 打开 **Actions → 刷课 → Run workflow**，选择 `main»。第一次可以把 `dry_run» 设为 `true»，先确认能登录、能看到课程列表。正式运行时，如果只想查询章节检测答案，把 `submit» 设为 `false»。
+1. Fork 本仓库。在你的仓库里打开 **Settings → Secrets and variables → Actions → New repository secret**，添加 `CHAOXING_USERNAME`（学习通手机号）和 `CHAOXING_PASSWORD`（学习通密码）。也可以用下文的 [扫码和 Cookie 登录](#扫码和-cookie-登录)。
+2. 打开 **Actions → 刷课 → Run workflow**，选择 `main`。第一次可以把 `dry_run` 设为 `true`，先确认能登录、能看到课程列表。正式运行时，如果只想查询章节检测答案，把 `submit` 设为 `false`。
 3. 打开这次运行的 **Summary**，可以看到题库条数和日志里的命中、覆盖率记录。完整日志可以从 **Artifacts** 下载。
 
 课程名称和课程 ID 可能出现在日志或附件里。如果需要限制访问，可以把项目放到自己的私有仓库中运行。
 
 ### 指定课程
 
-先用 `dry_run=true» 跑一次，从日志里的课程表或附件 `courses.txt» 查 `courseId»。运行时填写 `course_list»，多个 ID 用英文逗号分隔，也可以存到 `CHAOXING_COURSE_LIST»。`courseId» 和 `classId» 都能用。两处都留空时会处理账号下的全部课程。
+先用 `dry_run=true` 跑一次，从日志里的课程表或附件 `courses.txt` 查 `courseId`。运行时填写 `course_list`，多个 ID 用英文逗号分隔，也可以存到 `CHAOXING_COURSE_LIST`。`courseId` 和 `classId` 都能用。两处都留空时会处理账号下的全部课程。
 
 ### 扫码和 Cookie 登录
 
-如果想在 Actions 里直接扫码，把 `login» 设为 `qr»。打开这次运行的摘要，用学习通 App 扫码并确认登录。等待时间默认是 300 秒。
+如果想在 Actions 里直接扫码，把 `login` 设为 `qr`。打开这次运行的摘要，用学习通 App 扫码并确认登录。等待时间默认是 300 秒。
 
 也可以在本地用 Chrome 或 Edge 扫码，把 Cookie 留给后续运行使用。先克隆仓库，在仓库目录下执行：
 
@@ -32,43 +32,50 @@ python scripts/qr_login.py --export-cookie
 python scripts/qr_login.py --check-cookie
 ```
 
-把 `--export-cookie» 打印的那一行存为 `CHAOXING_COOKIE»。默认的 `auto» 模式优先使用 Cookie。Cookie 失效时，如果配置了账号密码，脚本会尝试用密码登录。
+把 `--export-cookie` 打印的那一行存为 `CHAOXING_COOKIE`。默认的 `auto` 模式优先使用 Cookie。Cookie 失效时，如果配置了账号密码，脚本会尝试用密码登录。
 
 ### 运行参数
 
 | 参数 | 用法 | 留空时 |
 | --- | --- | --- |
-| `course_list» | 指定课程，多个 ID 用英文逗号分隔 | 读 `CHAOXING_COURSE_LIST»，再留空则处理全部课程 |
-| `provider» | 指定题库，如 `TikuLocal» 或 `TikuLocal,TikuGo» | 读 `TIKU_PROVIDER»，默认 `auto» |
-| `submit» | 设为 `true» 后，覆盖率达标才提交章节检测 | 读 `TIKU_SUBMIT»，默认 `false» |
-| `speed» | 视频倍速，范围 1–2 | 读 `CHAOXING_SPEED»，默认 1 |
-| `jobs» | 同时处理的章节数 | 读 `CHAOXING_JOBS»，默认 4 |
-| `login» | `auto»、`qr»、`cookie» 或 `password» | `auto» |
-| `qr_timeout» | `login=qr» 时等待扫码的秒数 | 300 |
-| `qr_upload» | 将二维码上传为运行摘要里可扫描的图片 | `true» |
-| `bank_url» | 运行前导入题库，填写文件直链 | 跳过导入 |
-| `dry_run» | 设为 `true» 时只登录并列出课程 | `false» |
+| `course_list` | 指定课程，多个 ID 用英文逗号分隔 | 读 `CHAOXING_COURSE_LIST`，再留空则处理全部课程 |
+| `provider` | 指定题库，如 `TikuLocal` 或 `TikuLocal,TikuGo` | 读 `TIKU_PROVIDER`，默认 `auto` |
+| `submit` | 设为 `true` 后，覆盖率达标才提交章节检测 | 读 `TIKU_SUBMIT`，默认 `false` |
+| `skip_answered` | 勾选后保留已填答案，只查询空题 | `false` |
+| `speed` | 视频倍速，范围 1–2 | 读 `CHAOXING_SPEED`，默认 1 |
+| `jobs` | 同时处理的章节数 | 读 `CHAOXING_JOBS`，默认 4 |
+| `login` | `auto`、`qr`、`cookie` 或 `password` | `auto` |
+| `qr_timeout` | `login=qr` 时等待扫码的秒数 | 300 |
+| `qr_upload` | 将二维码上传为运行摘要里可扫描的图片 | `true` |
+| `bank_url` | 运行前导入题库，填写文件直链 | 跳过导入 |
+| `dry_run` | 设为 `true` 时只登录并列出课程 | `false` |
 
-工作流默认手动触发。如果想定时运行，取消 [工作流文件](.github/workflows/main.yml) 中 `schedule» 段的注释，并把 `schedule:» 与 `workflow_dispatch:» 对齐。示例 `0 0 * * *» 对应北京时间每天 08:00。也可以按需启用 `push» 段。不同课程可以同时运行，题库回写会排队合并。
+工作流默认手动触发。如果想定时运行，取消 [工作流文件](.github/workflows/main.yml) 中 `schedule` 段的注释，并把 `schedule:` 与 `workflow_dispatch:` 对齐。示例 `0 0 * * *` 对应北京时间每天 08:00。也可以按需启用 `push` 段。不同课程可以同时运行，题库回写会排队合并。
 
 ## 题库
 
-`provider=auto» 默认先查本地题库，再查 GO题。配置了其他来源时，依次尝试言溪、TikuAdapter、硅基流动和 OpenAI 兼容接口。
+`provider=auto` 默认先查本地题库，再查 GO题。配置了其他来源时，依次尝试言溪、TikuAdapter、硅基流动和 OpenAI 兼容接口。
 
 | 来源 | Actions Secret |
 | --- | --- |
-| [言溪](https://tk.enncy.cn/) | `TIKU_TOKENS» |
-| [TikuAdapter](https://github.com/DokiDoki1103/tikuAdapter) | `TIKU_URL» |
-| 硅基流动 | `TIKU_SILICONFLOW_KEY» |
-| OpenAI 兼容接口 | `TIKU_ENDPOINT»、`TIKU_KEY»、`TIKU_MODEL» |
+| [言溪](https://tk.enncy.cn/) | `TIKU_TOKENS` |
+| [TikuAdapter](https://github.com/DokiDoki1103/tikuAdapter) | `TIKU_URL` |
+| 硅基流动 | `TIKU_SILICONFLOW_KEY` |
+| OpenAI 兼容接口 | `TIKU_ENDPOINT`、`TIKU_KEY`、`TIKU_MODEL` |
 
-查到的答案会先放进 `tiku/cache.json»。Actions 的回写步骤会将缓存合并到 `tiku/bank.json»，有变化时生成一条 `chore(tiku)» 提交。手工导入或核对过的答案会保留。匹配题目时会保留数字和运算符，候选答案冲突时会跳过该题。
+`submit=true` 时，脚本先提交，再按题目 ID 核对逐题批改结果。提交回执缺少明细时，会再读取一次批改页。只有明确判对或拿到满分的新答案才会写入 `tiku/cache.json`。错题、部分得分、待批改和无法匹配的题都不会新增缓存。只看到总分也不会推算单题对错。
 
-章节检测的默认提交门槛是 90%，可以用 `TIKU_COVER_RATE» 调整，例如填 `0.9»。如果章节检测没有提交，先在运行摘要里看 `submit» 的取值和实际覆盖率。
+`submit=false` 时只保存草稿，仍会缓存查到的答案，未经批改。Actions 会把新增缓存合并到 `tiku/bank.json`。如果提交后发现旧缓存与错答一致，脚本会清掉这条缓存，保留题库里原有的记录和别人刚修订的答案。
+
+`skip_answered` 默认关闭。打开后，已填写的题目不再搜题或调用 AI，完整答案计入覆盖率。多空题只填了一部分时，保留整题原样，整份测验只存草稿。若全部填完且开启了 `submit`，脚本仍会按提交设置交卷。
+
+本地可在 `config.ini` 的 `[tiku]` 下设置 `skip_answered=true`，也可以用环境变量 `CHAOXING_TIKU_SKIP_ANSWERED=true` 或命令行参数 `--tiku-skip-answered true`。
+
+章节检测的默认提交门槛是 90%，可以用 `TIKU_COVER_RATE` 调整，例如填 `0.9`。如果章节检测没有提交，先在运行摘要里看 `submit` 的取值和实际覆盖率。
 
 ### 导入和维护
 
-支持 JSON、JSONL、CSV、制表符分隔文本，以及 `题目----答案» 和 `题目$$答案»。在 Actions 中可以用 `bank_url» 导入，也可以在本地运行这些命令：
+支持 JSON、JSONL、CSV、制表符分隔文本，以及 `题目----答案` 和 `题目$$答案`。在 Actions 中可以用 `bank_url` 导入，也可以在本地运行这些命令：
 
 ```bash
 python scripts/tiku_tool.py stats
@@ -79,25 +86,25 @@ python scripts/tiku_tool.py import --input 修订题库.json --sync-cache
 python scripts/tiku_tool.py cache clear
 ```
 
-`export» 将缓存合并到题库。用 `--sync-cache» 导入修订时会同步对应的缓存。`cache clear» 只清理缓存。
+`export` 将缓存合并到题库。用 `--sync-cache` 导入修订时会同步对应的缓存。`cache clear` 只清理缓存。
 
 ## 本地运行
 
-安装依赖，把 [config_template.ini](config_template.ini) 复制为 `config.ini»，填好账号和需要的选项后运行：
+安装依赖，把 [config_template.ini](config_template.ini) 复制为 `config.ini`，填好账号和需要的选项后运行：
 
 ```bash
 python -m pip install -r requirements.txt
 python main.py --config config.ini
 ```
 
-如果本地已有 `cookies.txt»，可以加 `--use-cookies»。只想查看课程列表时加 `--list-courses»。`python main.py --help» 可以查看全部命令行参数。
+如果本地已有 `cookies.txt`，可以加 `--use-cookies`。只想查看课程列表时加 `--list-courses`。`python main.py --help` 可以查看全部命令行参数。
 
-同一项配置同时在多处设置时，按默认值、`config.ini»、环境变量、命令行参数的顺序覆盖。
+同一项配置同时在多处设置时，按默认值、`config.ini`、环境变量、命令行参数的顺序覆盖。
 
 ## 排查问题
 
 - **账号密码正确，但还是登录失败。** 先检查 Secrets 里有没有粘进引号或全角字符。短时间内多次登录失败时，可以稍后再试，或改用扫码登录。
-- **提示找不到指定课程。** 用 `dry_run=true» 重新列出课程，对照 `courseId» 或 `classId»。手动运行时的 `course_list» 优先于 Secret。
+- **提示找不到指定课程。** 用 `dry_run=true` 重新列出课程，对照 `courseId` 或 `classId`。手动运行时的 `course_list` 优先于 Secret。
 
 ## 测试
 

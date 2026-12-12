@@ -203,6 +203,7 @@ def default_template() -> str:
         "[tiku]\n"
         "provider=TikuLocal\n"
         "submit=false\n"
+        "skip_answered=false\n"
         "cover_rate=0.9\n"
         "delay=1.0\n"
         "local_bank=tiku/bank.json\n"

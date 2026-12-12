@@ -20,6 +20,10 @@ on:
         description: '是否提交章节检测答案(true/false)。留空=secrets 里的 TIKU_SUBMIT, 再留空=false(只搜答案不提交)'
         required: false
         default: ''
+      skip_answered:
+        description: '跳过已填写的题目，保留原答案'
+        type: boolean
+        default: false
       speed:
         description: '视频倍速 1~2。留空=secrets 里的 CHAOXING_SPEED, 再留空=1'
         required: false
@@ -70,6 +74,7 @@ jobs:
 
       CHAOXING_TIKU_PROVIDER: ${{ github.event.inputs.provider || secrets.TIKU_PROVIDER || 'auto' }}
       CHAOXING_TIKU_SUBMIT: ${{ github.event.inputs.submit || secrets.TIKU_SUBMIT }}
+      CHAOXING_TIKU_SKIP_ANSWERED: ${{ github.event.inputs.skip_answered || 'false' }}
       CHAOXING_TIKU_COVER_RATE: ${{ secrets.TIKU_COVER_RATE }}
       CHAOXING_TIKU_DELAY: ${{ secrets.TIKU_DELAY }}
       CHAOXING_TIKU_TOKENS: ${{ secrets.TIKU_TOKENS }}
@@ -141,6 +146,7 @@ jobs:
 
       - name: 运行课程任务
         env:
+          CHAOXING_GRADE_LOG: tiku/graded-wrong.jsonl
           CHAOXING_USE_COOKIES: ${{ steps.login.outputs.mode != 'password' }}
         run: |
           if [[ "$DRY_RUN" == true ]]; then
@@ -163,6 +169,7 @@ jobs:
           path: |
             tiku/bank.json
             tiku/cache.json
+            tiku/graded-wrong.jsonl
           if-no-files-found: ignore
           overwrite: true
 

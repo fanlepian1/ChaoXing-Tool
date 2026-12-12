@@ -377,7 +377,7 @@ def _process_work_task(card: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def decode_questions_info(html_content: str) -> Dict[str, Any]:
+def decode_questions_info(html_content: str, *, read_answers=False) -> Dict[str, Any]:
     """
     解析题目信息，提取表单数据和问题列表
     
@@ -404,6 +404,10 @@ def decode_questions_info(html_content: str) -> Dict[str, Any]:
     for div_tag in soup.find("form").find_all("div", class_="singleQuesId"):
         question = _process_question(div_tag, font_decoder)
         if question:
+            if read_answers:
+                existing = _existing_answers(div_tag, question)
+                if existing:
+                    question["existing_answers"] = existing
             questions.append(question)
     
     # 更新表单数据
@@ -449,6 +453,64 @@ def _completion_fields(div_tag, question_id: str) -> Optional[list[str]]:
     if names and names != set(fields):
         return []
     return fields
+
+
+def _has_answer(value: str) -> bool:
+    """UEditor 的空段落、换行和零宽字符不算作答。"""
+    if re.search(r"<[a-zA-Z][^>]*>", value):
+        fragment = BeautifulSoup(value, "lxml")
+        if fragment.select_one("img, math, video, audio"):
+            return True
+        value = fragment.get_text()
+    return bool(re.sub(r"[\s\u200b\ufeff]|&nbsp;", "", value))
+
+
+def _existing_answers(block, question: dict) -> dict[str, str]:
+    qid = question["id"]
+    field = f"answer{qid}"
+    fields = set(question.get("blank_fields", [field]))
+    if question["type"] == "shortanswer":
+        fields.add(f"answerEditor{qid}")
+    existing = {}
+    checked = []
+    for node in block.find_all(["input", "textarea", "script"]):
+        name = node.get("name") or node.get("id")
+        if name not in fields:
+            continue
+        value = node.get("value", "") if node.name == "input" else node.string or node.decode_contents()
+        if not _has_answer(value):
+            continue
+        if node.get("type") in ("checkbox", "radio"):
+            if node.has_attr("checked"):
+                checked.append(value)
+        else:
+            existing.setdefault(name, str(value))
+    if checked:
+        existing[field] = "".join(checked)
+    if question["type"] == "shortanswer" and f"answerEditor{qid}" in existing:
+        existing.setdefault(field, existing[f"answerEditor{qid}"])
+
+    # 已加载的富文本编辑器有时把草稿放在镜像节点中，textarea 仍为空。
+    for name in question.get("blank_fields", []):
+        if name not in existing:
+            mirror = block.find(id=name.replace("answerEditor", "inpDiv", 1))
+            if mirror and _has_answer(mirror.decode_contents()):
+                existing[name] = mirror.decode_contents()
+
+    # 部分页面在选项上标记选中状态，隐藏域在 JS 初始化后才会赋值。
+    if not existing and question["type"] in ("single", "multiple", "judgement"):
+        selected = []
+        for li in block.select("li"):
+            marker = li.select_one(".check_answer, .check_answer_dx, input:checked, [aria-checked=true]")
+            if marker is None and li.get("aria-checked") != "true":
+                continue
+            option = li.select_one(".num_option[data]") or marker or li
+            value = option.get("data") or option.get("value") or li.get("data")
+            if value:
+                selected.append(value)
+        if selected:
+            existing[field] = "".join(selected)
+    return existing
 
 
 def _process_question(div_tag, font_decoder=None) -> Dict[str, Any]:

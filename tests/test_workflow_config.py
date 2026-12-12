@@ -122,6 +122,7 @@ class TestWorkflowConfigPath(unittest.TestCase):
             "CHAOXING_PASSWORD": "p",
             "CHAOXING_TIKU_PROVIDER": "TikuLocal",
             "CHAOXING_TIKU_SUBMIT": "true",
+            "CHAOXING_TIKU_SKIP_ANSWERED": "true",
             "CHAOXING_TIKU_COVER_RATE": "0.5",
         }
         with mock.patch.dict(os.environ, env, clear=True):
@@ -135,6 +136,8 @@ class TestWorkflowConfigPath(unittest.TestCase):
             tiku.init_tiku()
 
         self.assertTrue(tiku.SUBMIT)
+        self.assertTrue(tiku.SKIP_ANSWERED)
+        self.assertEqual(tiku_config["skip_answered"], "true")
         self.assertEqual(tiku.COVER_RATE, 0.5)
         self.assertEqual(tiku.get_submit_params(), "")  # 空串=直接提交
 
@@ -203,7 +206,7 @@ class TestWorkflowFile(unittest.TestCase):
         self.assertIn("python main.py --config config.ini\n", self.run_job)
 
     def test_dispatch_inputs_are_mapped_to_environment(self):
-        for key in ("course_list", "provider", "submit", "speed", "jobs", "bank_url",
+        for key in ("course_list", "provider", "submit", "skip_answered", "speed", "jobs", "bank_url",
                     "dry_run", "login", "qr_timeout", "qr_upload"):
             self.assertIn(f"github.event.inputs.{key}", self.run_job)
         for commands in self.run_job.split("run: |")[1:]:

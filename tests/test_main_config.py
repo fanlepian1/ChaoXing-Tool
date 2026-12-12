@@ -175,6 +175,7 @@ class TestResolveTikuConfig(unittest.TestCase):
         self.assertEqual(conf["local_bank"], "tiku/bank.json")
         self.assertEqual(conf["cache_file"], "tiku/cache.json")
         self.assertEqual(conf["submit"], "false")
+        self.assertEqual(conf["skip_answered"], "false")
 
     def test_priority_file_env_args(self):
         file_conf = {"provider": "TikuLocal", "submit": "false", "tokens": "file-token"}
@@ -308,6 +309,12 @@ class TestCliParsing(unittest.TestCase):
 
     def test_bare_submit_flag_means_true(self):
         self.assertTrue(self._parse(["--tiku-submit"]).tiku_submit)
+
+    def test_skip_answered_can_override_env_in_both_directions(self):
+        for flag, expected in [([], "true"), (["false"], "false")]:
+            args = self._parse(["--tiku-skip-answered", *flag])
+            env = {"CHAOXING_TIKU_SKIP_ANSWERED": "false" if expected == "true" else "true"}
+            self.assertEqual(main_module.resolve_tiku_config({}, args, env)["skip_answered"], expected)
 
     def test_defaults_are_none_for_merge(self):
         args = self._parse([])

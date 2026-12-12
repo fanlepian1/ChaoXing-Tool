@@ -28,6 +28,7 @@ from api.decode import (
     decode_questions_info,
 )
 from api.exceptions import MaxRetryExceeded
+from api.work_grades import receipt_grades, review_grades
 
 
 def get_timestamp():
@@ -890,7 +891,7 @@ class Chaoxing:
                             if '教师未创建完成该测验' in _resp.text:
                                 raise PermissionError("教师未创建完成该测验")
 
-                            questions = decode_questions_info(_resp.text)
+                            questions = decode_questions_info(_resp.text, read_answers=self.tiku.SKIP_ANSWERED)
 
                             if _resp.status_code == 200 and questions.get("questions"):
                                 return (_resp, questions)
@@ -913,8 +914,7 @@ class Chaoxing:
 
         _url = "https://mooc1.chaoxing.com/mooc-ans/api/work"
 
-        @with_retry(max_retries=3, delay=1)
-        def fetch_response():
+        def get_work():
             return _session.get(
                 _url,
                 params={
@@ -939,6 +939,7 @@ class Chaoxing:
         final_resp = {}
         questions = {}
 
+        fetch_response = with_retry()(get_work)
         try:
             final_resp, questions = fetch_response()
         except Exception as e:
@@ -950,20 +951,35 @@ class Chaoxing:
         # 搜题
         total_questions = len(questions["questions"])
         found_answers = 0
-        for q in questions["questions"]:
-            logger.debug(f"当前题目信息 -> {q}")
+        skipped = 0
+        partial = False
+        items = questions.pop("questions")
+        pending = {} if self.tiku.get_submit_params() == "" else None
+        attempts = {}
+        for q in items:
+            existing = q.pop("existing_answers", None)
             blank_fields = q.get("blank_fields")
+            if existing:
+                q["answerField"].update(existing)
+                skipped += 1
+                if blank_fields and len(existing) < len(blank_fields):
+                    partial = True
+                else:
+                    found_answers += 1
+                continue
+            logger.debug(f"当前题目信息 -> {q}")
             if blank_fields == []:
                 logger.warning(f"填空题 {q['id']} 的空数与编辑器字段不一致，跳过回填")
                 continue
             # 添加搜题延迟 #428 - 默认0s延迟
             query_delay = self.kwargs.get("query_delay", 0)
             time.sleep(query_delay)
-            res = self.tiku.query(q)
+            res = self.tiku.query(q, pending_cache=pending)
             if blank_fields:
                 parts = completion_parts(res, len(blank_fields))
                 if parts:
                     q["answerField"].update(zip(blank_fields, parts, strict=True))
+                    attempts[q["id"]] = (q["title"], res)
                     found_answers += 1
                     logger.info(f"填空题 {q['id']} 已匹配 {len(parts)} 个空位")
                 else:
@@ -1032,6 +1048,7 @@ class Chaoxing:
                 else:
                     logger.info(f"成功获取到答案：{answer}")
                     q[f'answerSource{q["id"]}'] = "cover"
+                    attempts[q["id"]] = (q["title"], res)
                     found_answers += 1
             # 填充答案
             q["answerField"][f'answer{q["id"]}'] = answer
@@ -1039,14 +1056,20 @@ class Chaoxing:
         cover_rate = (found_answers / total_questions) * 100
         logger.info(f"章节检测题库覆盖率： {cover_rate:.0f}%")
         # 提交模式  现在与题库绑定,留空直接提交, 1保存但不提交
-        if self.tiku.get_submit_params() == "1":
+        if skipped:
+            logger.info(f"保留已填写答案，跳过 {skipped} 道题")
+        if partial:
+            logger.info("存在部分填写的多空题，本次仅保留草稿")
+        if pending is None or partial:
             questions["pyFlag"] = "1"
         elif cover_rate >= self.tiku.COVER_RATE * 100 or self.rollback_times >= 1:
             questions["pyFlag"] = ""
         else:
             questions["pyFlag"] = "1"
             logger.info(f"章节检测题库覆盖率低于{self.tiku.COVER_RATE * 100:.0f}%，不予提交")
-        for q in questions.pop("questions"):
+        if skipped == total_questions and questions["pyFlag"] == "1":
+            return StudyResult.SUCCESS
+        for q in items:
             if questions["pyFlag"] == "1" and q.get(f'answerSource{q["id"]}') == "random":
                 q["answerField"][f'answer{q["id"]}'] = ""
             questions.update(q["answerField"])
@@ -1073,10 +1096,29 @@ class Chaoxing:
         )
         if res.status_code == 200:
             res_json = res.json()
-            if res_json["status"]:
-                logger.info(f'{"提交" if questions["pyFlag"] == "" else "保存"}答题成功 -> {res_json["msg"]}')
+            if str(res_json.get("status")).lower() in ("true", "1"):
+                logger.info(f'{"提交" if questions["pyFlag"] == "" else "保存"}答题成功 -> {res_json.get("msg", "")}')
+                if questions["pyFlag"] == "" and attempts:
+                    grades = receipt_grades(res_json)
+                    if attempts.keys() - grades.keys():
+                        try:
+                            review = get_work()
+                            if review.status_code == 200:
+                                for qid, correct in review_grades(review.text, items).items():
+                                    grades[qid] = grades.get(qid, True) and correct
+                        except Exception as exc:
+                            # 提交已成功，批改页失败不能触发重复提交。
+                            logger.warning(f"未能读取章节批改页，未确认的答案不入库：{type(exc).__name__}")
+                    try:
+                        count = CacheDAO().apply_grades(attempts, pending, grades)
+                    except (OSError, ValueError, TypeError) as exc:
+                        logger.warning(f"章节检测已提交，保存批改结果失败：{exc}")
+                        return StudyResult.SUCCESS
+                    wrong = sum(grades.get(qid) is False for qid in attempts)
+                    unknown = len(attempts.keys() - grades.keys())
+                    logger.info(f"章节检测批改：错题 {wrong}，未确认 {unknown}，新增缓存 {count}")
             else:
-                logger.error(f'{"提交" if questions["pyFlag"] == "" else "保存"}答题失败 -> {res_json["msg"]}')
+                logger.error(f'{"提交" if questions["pyFlag"] == "" else "保存"}答题失败 -> {res_json.get("msg", "")}')
                 return StudyResult.ERROR
         else:
             logger.error(f'{"提交" if questions["pyFlag"] == "" else "保存"}答题失败 -> {res.text}')
