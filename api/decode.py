@@ -430,6 +430,27 @@ def _extract_form_data(soup: BeautifulSoup) -> Dict[str, Any]:
     return form_data
 
 
+def _completion_fields(div_tag, question_id: str) -> Optional[list[str]]:
+    """按空位序号读取编辑器字段。旧式单字段表单返回 None。"""
+    size = div_tag.find("input", attrs={"name": f"tiankongsize{question_id}"})
+    prefix = f"answerEditor{question_id}"
+    # UEditor 初始化前可能只有 script 的 id，初始化后才生成 textarea。
+    names = set()
+    for element in div_tag.find_all(["textarea", "input", "script"]):
+        name = element.get("name") or element.get("id", "")
+        if name.startswith(prefix) and name[len(prefix):].isdigit():
+            names.add(name)
+    if not size and not names:
+        return None
+    raw_count = size.get("value", "").strip() if size else str(len(names))
+    if not raw_count.isdecimal() or not 1 <= int(raw_count) <= 1000:
+        return []
+    fields = [f"{prefix}{index}" for index in range(1, int(raw_count) + 1)]
+    if names and names != set(fields):
+        return []
+    return fields
+
+
 def _process_question(div_tag, font_decoder=None) -> Dict[str, Any]:
     """处理单个问题"""
     # 提取问题ID和题目类型
@@ -450,7 +471,7 @@ def _process_question(div_tag, font_decoder=None) -> Dict[str, Any]:
     q_options.sort()
     q_options = '\n'.join(q_options)
     
-    return {
+    question = {
         "id": question_id,
         "title": q_title,
         "options": q_options,
@@ -460,6 +481,14 @@ def _process_question(div_tag, font_decoder=None) -> Dict[str, Any]:
             f"answertype{question_id}": q_type_code,
         },
     }
+    if q_type == "completion":
+        fields = _completion_fields(div_tag, question_id)
+        if fields is not None:
+            question["blank_fields"] = fields
+            question["answerField"].pop(f"answer{question_id}")
+            if fields:
+                question["answerField"][f"tiankongsize{question_id}"] = str(len(fields))
+    return question
 
 
 def _get_question_type(type_code: str) -> str:

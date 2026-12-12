@@ -16,7 +16,7 @@ from requests.adapters import HTTPAdapter
 from tqdm import tqdm
 
 from api.answer import *
-from api.answer_check import cut
+from api.answer_check import completion_parts, cut
 from api.cipher import AESCipher
 from api.config import GlobalConst as gc
 from api.cookies import save_cookies, use_cookies
@@ -952,10 +952,23 @@ class Chaoxing:
         found_answers = 0
         for q in questions["questions"]:
             logger.debug(f"当前题目信息 -> {q}")
+            blank_fields = q.get("blank_fields")
+            if blank_fields == []:
+                logger.warning(f"填空题 {q['id']} 的空数与编辑器字段不一致，跳过回填")
+                continue
             # 添加搜题延迟 #428 - 默认0s延迟
             query_delay = self.kwargs.get("query_delay", 0)
             time.sleep(query_delay)
             res = self.tiku.query(q)
+            if blank_fields:
+                parts = completion_parts(res, len(blank_fields))
+                if parts:
+                    q["answerField"].update(zip(blank_fields, parts, strict=True))
+                    found_answers += 1
+                    logger.info(f"填空题 {q['id']} 已匹配 {len(parts)} 个空位")
+                else:
+                    logger.warning(f"填空题 {q['id']} 需要 {len(blank_fields)} 个有效答案，跳过回填")
+                continue
             answer = ""
             if not res:
                 # 随机答题
@@ -1033,26 +1046,10 @@ class Chaoxing:
         else:
             questions["pyFlag"] = "1"
             logger.info(f"章节检测题库覆盖率低于{self.tiku.COVER_RATE * 100:.0f}%，不予提交")
-        # 组建提交表单
-        if questions["pyFlag"] == "1":
-            for q in questions["questions"]:
-                questions.update(
-                    {
-                        f'answer{q["id"]}':
-                            q["answerField"][f'answer{q["id"]}'] if q[f'answerSource{q["id"]}'] == "cover" else '',
-                        f'answertype{q["id"]}': q["answerField"][f'answertype{q["id"]}'],
-                    }
-                )
-        else:
-            for q in questions["questions"]:
-                questions.update(
-                    {
-                        f'answer{q["id"]}': q["answerField"][f'answer{q["id"]}'],
-                        f'answertype{q["id"]}': q["answerField"][f'answertype{q["id"]}'],
-                    }
-                )
-
-        del questions["questions"]
+        for q in questions.pop("questions"):
+            if questions["pyFlag"] == "1" and q.get(f'answerSource{q["id"]}') == "random":
+                q["answerField"][f'answer{q["id"]}'] = ""
+            questions.update(q["answerField"])
 
         res = _session.post(
             "https://mooc1.chaoxing.com/mooc-ans/work/addStudentWorkNew",

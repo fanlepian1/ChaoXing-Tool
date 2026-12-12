@@ -266,7 +266,7 @@ class Tiku:
         local_answer = self.query_local(q_info)
         if local_answer:
             local_answer = local_answer.strip()
-            if not q_type or check_answer(local_answer, q_type, self):
+            if not q_type or check_answer(local_answer, q_type, self, q_info.get("blank_fields")):
                 logger.info(f"从{self.name}(本地)获取答案：{q_info['title']} -> {local_answer}")
                 # 刻意不改写缓存: 缓存是"外部题库搜到的答案"的独立记录, 覆盖它会毁掉
                 # 唯一一份别的来源的答案(题库条目被删掉后就再也找不回来了)
@@ -278,7 +278,7 @@ class Tiku:
             # 缓存里的答案也要过类型校验: 旧版本可能写进了与题型不符的答案(例如判断题里存了选项字母),
             # 那种答案会直接导致提交失败或错答, 这里丢弃并重新搜题。
             # 没有 type 的调用方(脚本/自定义题库)按旧行为直接采信, 不做类型判断。
-            if not q_type or check_answer(answer, q_type, self):
+            if not q_type or check_answer(answer, q_type, self, q_info.get("blank_fields")):
                 logger.info(f"从缓存中获取答案：{q_info['title']} -> {answer}")
                 return answer
             logger.warning(f"缓存中的答案与本题类型不符, 已忽略并重新搜题："
@@ -292,7 +292,7 @@ class Tiku:
         if answer:
             answer = answer.strip()
             logger.info(f"从{self.name}获取答案：{q_info['title']} -> {answer}")
-            if not q_type or check_answer(answer, q_type, self):
+            if not q_type or check_answer(answer, q_type, self, q_info.get("blank_fields")):
                 cache_dao.add_cache(q_info['title'], answer)
                 return answer
             else:
@@ -435,7 +435,7 @@ class TikuFallback(Tiku):
             if not answer:
                 continue
             q_type = q_info.get('type')
-            if not q_type or check_answer(answer, q_type, provider):
+            if not q_type or check_answer(answer, q_type, provider, q_info.get("blank_fields")):
                 return answer
         return None
 
@@ -452,7 +452,7 @@ class TikuFallback(Tiku):
                 continue
 
             # 若当前题库返回答案但类型不符，则继续回退。
-            if check_answer(answer, q_info['type'], provider):
+            if check_answer(answer, q_info['type'], provider, q_info.get("blank_fields")):
                 logger.info(f'{provider.name} 命中答案')
                 return answer
 
@@ -1065,6 +1065,22 @@ class TikuAdapter(Tiku):
             return
         self.api = self.url
 
+def _completion_prompt(q_info: dict) -> str:
+    fields = q_info.get("blank_fields")
+    count = f"共 {len(fields)} 空，" if fields else ""
+    return (f"本题为填空题，{count}请按空位顺序作答。每空对应 Answer 数组中的一个字符串，"
+            '只输出 JSON，格式为 {"Answer": ["答案"]}。')
+
+
+def _model_answer_text(response: dict) -> Optional[str]:
+    answers = response["Answer"]
+    if isinstance(answers, str):
+        return answers.strip()
+    if not isinstance(answers, list) or not all(isinstance(a, str) and a.strip() for a in answers):
+        return None
+    return "\n".join(answers).strip()
+
+
 class AI(Tiku):
     # AI大模型答题实现
     def __init__(self) -> None:
@@ -1158,7 +1174,7 @@ class AI(Tiku):
                 messages=[
                     {
                         "role": "system",
-                        "content": "本题为填空题，你必须根据语境和相关知识填入合适的内容，请根据题目回答问题，以json格式输出正确的答案，示例回答：{\"Answer\": [\"答案\"]}。除此之外不要输出任何多余的内容，也不要使用MD语法。如果你使用了互联网搜索，也请不要返回搜索的结果和参考资料"
+                        "content": _completion_prompt(q_info)
                     },
                     {
                         "role": "user",
@@ -1197,8 +1213,7 @@ class AI(Tiku):
 
         try:
             response = json.loads(remove_md_json_wrapper(completion.choices[0].message.content))
-            sep = "\n"
-            return sep.join(response['Answer']).strip()
+            return _model_answer_text(response)
         except:
             logger.error("无法解析大模型输出内容")
             return None
@@ -1293,7 +1308,7 @@ class SiliconFlow(Tiku):
         elif q_info['type'] == 'multiple':
             system_prompt = "本题为多选题，请选择所有正确选项，输出的是选项的具体内容，而不是内容前的ABCD，以JSON格式输出：示例回答：{\"Answer\": [\"选项1\",\"选项2\"]}。除此之外不要输出任何多余的内容，也不要使用MD语法。如果你使用了互联网搜索，也请不要返回搜索的结果和参考资料"
         elif q_info['type'] == 'completion':
-            system_prompt = "本题为填空题，请直接给出填空内容，以JSON格式输出：示例回答：{\"Answer\": [\"答案文本\"]}。除此之外不要输出任何多余的内容，也不要使用MD语法。如果你使用了互联网搜索，也请不要返回搜索的结果和参考资料"
+            system_prompt = _completion_prompt(q_info)
         elif q_info['type'] == 'judgement':
             system_prompt = "本题为判断题，请回答'正确'或'错误'，以JSON格式输出：示例回答：{\"Answer\": [\"正确\"]}。除此之外不要输出任何多余的内容，也不要使用MD语法。如果你使用了互联网搜索，也请不要返回搜索的结果和参考资料"
 
@@ -1338,7 +1353,7 @@ class SiliconFlow(Tiku):
                 result = response.json()
                 content = result['choices'][0]['message']['content']
                 parsed = json.loads(remove_md_json_wrapper(content))
-                return "\n".join(parsed['Answer']).strip()
+                return _model_answer_text(parsed)
             else:
                 logger.error(f"API请求失败：{response.status_code} {response.text}")
                 return None
@@ -1551,7 +1566,7 @@ class TikuLocal(Tiku):
     def _query(self, q_info: dict) -> Optional[str]:
         q_type = q_info.get('type')
         answer = self.query_local(q_info)
-        if answer and q_type and not check_answer(answer, q_type, self):
+        if answer and q_type and not check_answer(answer, q_type, self, q_info.get("blank_fields")):
             # 本地题库里的答案与题型不符(例如判断题存了选项字母): 不能因此短路后面的来源,
             # 否则明明有自建接口/外部题库可用, 却退化成随机作答。
             logger.info(f'{self.name}本地答案与题型不符, 继续尝试其他来源: {answer}')

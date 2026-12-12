@@ -1,0 +1,105 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from api.answer import AI, CacheDAO, Tiku, TikuFallback
+from api.base import Chaoxing, SessionManager, StudyResult
+from api.decode import decode_questions_info
+
+
+def completion_html(count, editors):
+    return f"""
+    <div class="singleQuesId" data="123">
+      <div class="TiMu newTiMu" data="2">
+        <div class="Zy_TItle clearfix">【填空题】测试题____</div>
+        <ul class="Zy_ulTk">
+          {editors}
+          <input type="hidden" name="tiankongsize123" value="{count}">
+        </ul>
+        <input type="hidden" name="answertype123" value="2">
+      </div>
+    </div>
+    """
+
+
+class TestCompletionForm(unittest.TestCase):
+    def run_form(self, html, answers, submit=False):
+        session = Mock()
+        session.get.return_value.status_code = 200
+        session.get.return_value.text = f'<form>{html}</form>'
+        session.post.return_value.status_code = 200
+        session.post.return_value.json.return_value = {"status": True, "msg": "ok"}
+        tiku = Tiku()
+        tiku.query = Mock(side_effect=answers)
+        tiku.SUBMIT = submit
+        tiku.COVER_RATE = 1.0
+        with patch.object(SessionManager, "get_session", return_value=session):
+            result = Chaoxing(tiku=tiku).study_work(
+                {"clazzId": "1", "courseId": "2"}, {"jobid": "work-3", "enc": "test"},
+                {"knowledgeid": "4", "ktoken": "test", "cpi": "5"},
+            )
+        self.assertEqual(result, StudyResult.SUCCESS)
+        session.post.assert_called_once()
+        return session.post.call_args.kwargs["data"]
+
+    def test_save_single_blank_alongside_choice(self):
+        html = completion_html(1, '<textarea name="answerEditor1231"></textarea>') + """
+        <div class="singleQuesId" data="456">
+          <div class="TiMu" data="0">
+            <div class="Zy_TItle">选择题</div>
+            <ul><li>A. 甲</li><li>B. 乙</li></ul>
+          </div>
+        </div>
+        """
+        data = self.run_form(html, ["3.14 + 2，单位 m/s", "乙"])
+        self.assertEqual(data["answerEditor1231"], "3.14 + 2，单位 m/s")
+        self.assertEqual(data["tiankongsize123"], "1")
+        self.assertEqual(data["answertype123"], "2")
+        self.assertNotIn("answer123", data)
+        self.assertEqual(data["answer456"], "B")
+        self.assertEqual(data["pyFlag"], "1")
+
+    def test_multi_blank_uses_numeric_order_before_editor_initialization(self):
+        html = completion_html(2, """
+          <script id="answerEditor1232" type="text/plain"></script>
+          <script id="answerEditor1231" type="text/plain"></script>
+        """)
+        data = self.run_form(html, ["New York\r\n3.14"], submit=True)
+        self.assertEqual(data["answerEditor1231"], "New York")
+        self.assertEqual(data["answerEditor1232"], "3.14")
+        self.assertEqual(data["pyFlag"], "")
+
+    def test_incomplete_answers_or_editors_do_not_count_towards_coverage(self):
+        for editors, answer in [("", "甲"), ("", "甲\n\n乙"), ("", "甲\n乙\n丙"),
+                                ('<textarea name="answerEditor1231"></textarea>', "甲\n乙")]:
+            with self.subTest(editors=editors, answer=answer):
+                data = self.run_form(completion_html(2, editors), [answer], submit=True)
+                self.assertFalse(any(name.startswith("answerEditor") for name in data))
+                self.assertEqual(data["pyFlag"], "1")
+
+    def test_legacy_field(self):
+        html = completion_html(1, "").replace('name="tiankongsize123"', 'name="answer123"')
+        data = self.run_form(html, ["甲"])
+        self.assertEqual(data["answer123"], "甲")
+
+    def test_bad_cache_and_incomplete_provider_fall_back_to_ai(self):
+        question = decode_questions_info(f'<form>{completion_html(2, "")}</form>')["questions"][0]
+        ai = AI()
+        ai.config_set({"endpoint": "https://example.invalid/v1", "key": "test", "model": "test"})
+        ai.init_tiku()
+        first = Tiku()
+        first._query = Mock(return_value="一个答案")
+        chain = TikuFallback([first, ai])
+        with tempfile.TemporaryDirectory() as directory, patch("api.answer.OpenAI") as client:
+            cache = Path(directory) / "cache.json"
+            cache.write_text(json.dumps({"测试题____": "旧答案"}), encoding="utf-8")
+            create = client.return_value.chat.completions.create
+            choice = Mock()
+            choice.message.content = '{"Answer": ["甲", "乙"]}'
+            create.return_value.choices = [choice]
+            with patch.object(CacheDAO, "DEFAULT_CACHE_FILE", str(cache)):
+                self.assertEqual(chain.query(question), "甲\n乙")
+            self.assertIn("2 空", create.call_args.kwargs["messages"][0]["content"])
+            self.assertEqual(json.loads(cache.read_text(encoding="utf-8"))["测试题____"], "甲\n乙")

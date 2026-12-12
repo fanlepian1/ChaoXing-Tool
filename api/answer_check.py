@@ -76,14 +76,24 @@ def check_judgement_words_only(answer, true_list, false_list):
     return _judgement_sides(answer, true_list, false_list, include_english=False)
 
 
-def check_completion(answer):
-    if len(answer) > 0:
-        return True
-    else:
-        return False
+def completion_parts(answer, count: int) -> list[str]:
+    """每空一行，保留答案内部的空格、逗号和数学符号。"""
+    if isinstance(answer, str):
+        answer = answer.strip().splitlines()
+    if not isinstance(answer, list) or len(answer) != count:
+        return []
+    if not all(isinstance(part, str) and part.strip() for part in answer):
+        return []
+    return [part.strip() for part in answer]
 
 
-def check_answer(answer, type, tiku):  # 只会写小杯代码，这里用个tiku感觉怪怪的，但先这么写着
+def check_completion(answer, blank_fields=None):
+    if blank_fields is not None:
+        return bool(completion_parts(answer, len(blank_fields)))
+    return bool(answer)
+
+
+def check_answer(answer, type, tiku, blank_fields=None):
     if type == 'single':
         if check_single(answer) and check_judgement_words_only(answer, tiku.true_list, tiku.false_list) == -1:
             return True
@@ -91,8 +101,7 @@ def check_answer(answer, type, tiku):  # 只会写小杯代码，这里用个tik
         if check_multiple(answer) and check_judgement_words_only(answer, tiku.true_list, tiku.false_list) == -1:
             return True
     elif type == 'completion':
-        if check_completion(answer):
-            return True
+        return check_completion(answer, blank_fields)
     elif type == 'judgement':
         if check_judgement(answer, tiku.true_list, tiku.false_list) != -1:
             return True
