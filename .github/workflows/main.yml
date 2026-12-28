@@ -59,7 +59,7 @@ permissions:
 jobs:
   SpeedRun:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 7200
     outputs:
       tiku_artifact: ${{ steps.tiku.outputs.artifact-id }}
     env:
