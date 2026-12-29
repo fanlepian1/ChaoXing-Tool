@@ -203,7 +203,7 @@ jobs:
             python scripts/tiku_tool.py stats
             python main.py --config config.ini --list-courses
           else
-            python main.py --config config.ini
+            python main.py --config config.ini --report run-report.json
           fi
 
       - name: 记录暂停原因
@@ -262,6 +262,7 @@ jobs:
             chaoxing.log
             qr.png
             courses.txt
+            run-report.json
           if-no-files-found: ignore
           overwrite: true
 

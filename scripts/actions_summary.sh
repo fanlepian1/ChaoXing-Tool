@@ -15,4 +15,8 @@ set -eu
     grep -aE '题库已启用|本地题库已加载|章节检测题库覆盖率|章节检测批改|从缓存中获取答案|获取答案失败' chaoxing.log | tail -n 25
   fi
   printf '```\n\n'
+  if [[ -f run-report.json ]]; then
+    python -m api.run_report run-report.json ||
+      echo '::warning::无法渲染课程进度报告，请查看原始报告文件' >&2
+  fi
 } >> "$GITHUB_STEP_SUMMARY"

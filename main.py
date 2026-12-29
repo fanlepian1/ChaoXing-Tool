@@ -25,6 +25,7 @@ from api.notification import Notification
 from api.live import Live
 from api.live_process import LiveProcessor
 from api.run_window import PauseForResume, checkpoint
+from api.run_report import ChapterReport, CourseReport, RunReport
 from api.tiku_bank import (
     DEFAULT_BANK_PATH,
     DEFAULT_CACHE_PATH,
@@ -82,6 +83,8 @@ def parse_args():
     parser.add_argument("--use-cookies", action="store_true", help="使用cookies登录")
     parser.add_argument("--list-courses", action="store_true",
                         help="只登录并打印课程表(courseId/classId), 不刷课")
+    parser.add_argument("--report", type=pathlib.Path, metavar="PATH",
+                        help="把正常运行的课程和章节结果写入 JSON 报告")
 
     parser.add_argument(
         "-c", "--config", type=str, default=None, help="使用配置文件运行程序"
@@ -445,6 +448,7 @@ def init_config():
     common_config = build_common_config(args, file_common)
     # 把"只打印课程表"这个开关放进配置里, 免得 main() 再去引用 args(它拿不到)
     common_config["list_courses"] = bool(getattr(args, "list_courses", False))
+    common_config["report_path"] = args.report
     tiku_config = resolve_tiku_config(file_tiku, args, os.environ)
     # 通知: 空值(模板里的 url=)不覆盖, 且环境变量优先级高于配置文件
     notification_config = {key: value for key, value in (file_notify or {}).items()
@@ -1011,9 +1015,14 @@ def main():
     """主程序入口"""
     tiku_config: dict = {}
     notification = None
+    report_path = None
+    report = None
     try:
         # 初始化配置
         common_config, tiku_config, notification_config = init_config()
+        report_path = common_config.get("report_path")
+        if report_path is not None and not common_config.get("list_courses"):
+            report = RunReport()
         configure_console_logger("DEBUG" if common_config.get("verbose", False) else "INFO")
         
         # 强制播放按照配置文件调节
@@ -1056,19 +1065,34 @@ def main():
 
         # 过滤要学习的课程
         course_task = filter_courses(all_course, common_config.get("course_list"))
-        
+        if report is not None:
+            report.courses = [CourseReport(course["title"]) for course in course_task]
+
         # 开始学习
         unfinished = 0
         logger.info(f"课程列表过滤完毕, 当前课程任务数量: {len(course_task)}")
-        for course in course_task:
+        for index, course in enumerate(course_task):
+            course_report = report.courses[index] if report is not None else None
+            if course_report is not None:
+                course_report.status = "started"
             tasks = process_course(chaoxing, course, common_config)
             unfinished += sum(task.result != ChapterResult.SUCCESS for task in tasks)
+            if course_report is not None:
+                course_report.chapters = [
+                    ChapterReport(task.point["title"], task.result.name.lower())
+                    for task in tasks
+                ]
+                course_report.status = "finished"
+        if report is not None:
+            report.status = "finished"
         
         message = f"本轮处理结束，仍有 {unfinished} 个章节未确认完成，请查看日志" if unfinished else "所有课程学习任务已完成"
         logger.info(message)
         notification.send(f"chaoxing : {message}")
         
     except PauseForResume:
+        if report is not None:
+            report.status = "interrupted"
         logger.info("本轮运行时间已到，仍有未完成的任务。下次运行将读取学习通已记录的进度")
         if output := os.environ.get("GITHUB_OUTPUT"):
             with open(output, "a", encoding="utf-8") as stream:
@@ -1078,6 +1102,8 @@ def main():
             logger.error(f"错误: 程序异常退出, 返回码: {e.code}")
         sys.exit(e.code)
     except KeyboardInterrupt as e:
+        if report is not None:
+            report.status = "interrupted"
         logger.error(f"错误: 程序被用户手动中断, {e}")
     except BaseException as e:
         logger.error(f"错误: {type(e).__name__}: {e}")
@@ -1089,6 +1115,13 @@ def main():
             pass  # 如果通知发送失败，忽略异常
         raise e
     finally:
+        if report is not None:
+            try:
+                report.write(report_path)
+                logger.info("课程进度报告已写入 {}", report_path)
+            except OSError as e:
+                logger.warning("无法写入课程进度报告: {}", e)
+
         # 即使中途出错, 也把已经搜到的答案落盘/合并进题库, 不浪费这一轮的成果
         try:
             export_tiku_bank(tiku_config)

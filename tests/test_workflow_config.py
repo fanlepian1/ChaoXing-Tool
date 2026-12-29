@@ -203,7 +203,7 @@ class TestWorkflowFile(unittest.TestCase):
         self.assertIn("steps.login.outputs.mode != 'password'", self.run_job)
         self.assertIn("CHAOXING_USE_COOKIES:", self.run_job)
         self.assertIn("--list-courses", self.run_job)
-        self.assertIn("python main.py --config config.ini\n", self.run_job)
+        self.assertIn("--report run-report.json", self.run_job)
 
     def test_dispatch_inputs_are_mapped_to_environment(self):
         for key in ("course_list", "provider", "submit", "skip_answered", "speed", "jobs", "bank_url",
@@ -221,6 +221,7 @@ class TestWorkflowFile(unittest.TestCase):
         summary = (REPO_ROOT / "scripts" / "actions_summary.sh").read_text(encoding="utf-8")
         self.assertIn("GITHUB_STEP_SUMMARY", summary)
         self.assertIn("章节检测题库覆盖率", summary)
+        self.assertIn("python -m api.run_report", summary)
 
 if __name__ == "__main__":
     unittest.main()
