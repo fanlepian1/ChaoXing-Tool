@@ -3,6 +3,7 @@ import functools
 import os
 import random
 import re
+import sys
 import threading
 import time
 from difflib import SequenceMatcher
@@ -676,10 +677,24 @@ class Chaoxing:
             return StudyResult.SUCCESS
 
         end_delays = iter((5, 10, 15))
-        with tqdm(total=duration, initial=play_time, desc=_job["name"],
+        # Actions 会把每次刷新（包括其他线程写日志触发的重绘）都记录为新行。
+        in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+        last_percent = -1
+        with tqdm(total=duration, initial=play_time, desc=_job["name"], disable=in_actions,
                   unit_scale=True, bar_format='{l_bar}{bar}| {n_fmt}/{total_fmt}') as pbar:
             while True:
                 checkpoint()
+                if in_actions and duration > 0:
+                    elapsed = min(duration, max(0, int(play_time)))
+                    percent = elapsed * 100 // duration
+                    if percent > last_percent:
+                        last_percent = percent
+                        bar = "█" * (percent // 10)
+                        tqdm.write(
+                            f"进度 {_job['name']}: {percent:3d}%|{bar:10}| "
+                            f"{tqdm.format_interval(elapsed)}/{tqdm.format_interval(duration)}",
+                            file=sys.stderr,
+                        )
                 if play_time - last_log_time >= wait_time or play_time == duration:
 
                     passed, state = self.video_progress_log(_session, _course, _job, _job_info, _dtoken, duration,
@@ -729,8 +744,9 @@ class Chaoxing:
                 last_iter = time.time()
                 play_time = min(duration, play_time + dt)
 
-                pbar.n = int(play_time)
-                pbar.refresh()
+                if not in_actions:
+                    pbar.n = int(play_time)
+                    pbar.refresh()
                 time.sleep(gc.THRESHOLD)
 
         logger.info("任务完成: {}", _job['name'])
