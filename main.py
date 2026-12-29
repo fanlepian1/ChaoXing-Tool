@@ -591,6 +591,8 @@ def process_job(chaoxing: Chaoxing, course: dict, job: dict, job_info: dict, spe
         video_result = chaoxing.study_video(
             course, job, job_info, _speed=speed, _type="Video"
         )
+        if video_result == StudyResult.TIMEOUT:
+            return video_result
         if video_result.is_failure():
             logger.warning("当前任务非视频任务, 正在尝试音频任务解码")
             video_result = chaoxing.study_video(
@@ -738,6 +740,10 @@ class JobProcessor:
                     self.task_queue.task_done()
                     logger.debug(f"unfinished task: {self.task_queue.unfinished_tasks}")
 
+                case ChapterResult.PENDING:
+                    logger.warning("章节有视频尚未确认完成，本轮不再重试：{}", task.point["title"])
+                    self.task_queue.task_done()
+
                 case ChapterResult.NOT_OPEN:
                     if self.config["notopen_action"] == "continue":
                         logger.warning("章节未开启: {}, 正在跳过", task.point["title"])
@@ -816,6 +822,9 @@ def process_chapter(chaoxing: Chaoxing, course:dict[str, Any], point:dict[str, A
         for result in executor.map(lambda job: process_job(chaoxing, course, job, job_info, speed), jobs):
             job_results.append(result)
     
+    # 片尾已经重试过，整章重新排队会让同一视频反复占用工作线程。
+    if StudyResult.TIMEOUT in job_results:
+        return ChapterResult.PENDING
     for result in job_results:
         if result.is_failure():
             return ChapterResult.ERROR
@@ -824,7 +833,7 @@ def process_chapter(chaoxing: Chaoxing, course:dict[str, Any], point:dict[str, A
 
 
 
-def process_course(chaoxing: Chaoxing, course:dict[str, Any], config: dict):
+def process_course(chaoxing: Chaoxing, course:dict[str, Any], config: dict) -> list[ChapterTask]:
     """处理单个课程"""
     checkpoint()
     logger.info(f"开始学习课程: {course['title']}")
@@ -850,6 +859,7 @@ def process_course(chaoxing: Chaoxing, course:dict[str, Any], config: dict):
         p.run()
     finally:
         tqdm.format_sizeof = _old_format_sizeof
+    return tasks
 
 def _split_course_ids(raw) -> list:
     """把用户填的课程ID串拆成若干候选值。
@@ -1048,12 +1058,15 @@ def main():
         course_task = filter_courses(all_course, common_config.get("course_list"))
         
         # 开始学习
+        unfinished = 0
         logger.info(f"课程列表过滤完毕, 当前课程任务数量: {len(course_task)}")
         for course in course_task:
-            process_course(chaoxing, course, common_config)
+            tasks = process_course(chaoxing, course, common_config)
+            unfinished += sum(task.result != ChapterResult.SUCCESS for task in tasks)
         
-        logger.info("所有课程学习任务已完成")
-        notification.send("chaoxing : 所有课程学习任务已完成")
+        message = f"本轮处理结束，仍有 {unfinished} 个章节未确认完成，请查看日志" if unfinished else "所有课程学习任务已完成"
+        logger.info(message)
+        notification.send(f"chaoxing : {message}")
         
     except PauseForResume:
         logger.info("本轮运行时间已到，仍有未完成的任务。下次运行将读取学习通已记录的进度")
