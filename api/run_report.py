@@ -6,7 +6,7 @@ import string
 from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from api.storage import write_json
 
 
 @dataclass
@@ -28,19 +28,7 @@ class RunReport:
     courses: list[CourseReport] = field(default_factory=list)
 
     def write(self, path: Path) -> None:
-        # Write beside the destination so readers only see complete reports.
-        temporary_path = None
-        try:
-            with NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent, delete=False
-            ) as temporary:
-                temporary_path = Path(temporary.name)
-                json.dump(asdict(self), temporary, ensure_ascii=False, indent=2)
-                temporary.write("\n")
-            temporary_path.replace(path)
-        finally:
-            if temporary_path is not None:
-                temporary_path.unlink(missing_ok=True)
+        write_json(path, asdict(self))
 
 
 RUN_LABELS = {"finished": "处理结束", "failed": "运行失败", "interrupted": "运行中断"}

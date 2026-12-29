@@ -33,7 +33,7 @@ class TestCompletionForm(unittest.TestCase):
         first._query = Mock(return_value="旧答案")
         second._query = Mock(return_value="新答案")
         wrong = {compact_text(question["title"]): {"旧答案"}}
-        with patch("api.answer._rejected_completions", return_value=wrong), patch("api.answer.CacheDAO") as cache:
+        with patch("api.providers.core._rejected_completions", return_value=wrong), patch("api.providers.core.CacheDAO") as cache:
             cache.return_value.get_cache.return_value = "旧答案"
             self.assertEqual(TikuFallback([first, second]).query(question), "新答案")
             cache.return_value.add_cache.assert_called_once_with(question["title"], "新答案")
@@ -44,7 +44,7 @@ class TestCompletionForm(unittest.TestCase):
     def test_multiple_gaps_in_one_editor(self):
         question = dict(title="____相统一、____相统一", type="completion", blank_fields=["field"])
         wrong = {compact_text(question["title"]): {"旧答案"}}
-        with patch("api.answer._rejected_completions", return_value=wrong):
+        with patch("api.providers.core._rejected_completions", return_value=wrong):
             prompt = _completion_prompt(question)
             self.assertIn("2 空", prompt)
             self.assertIn('["答案1", "答案2"]', prompt)
@@ -129,8 +129,8 @@ class TestCompletionForm(unittest.TestCase):
         question = dict(title="____和____", type="completion", blank_fields=["one"])
         provider = Tiku()
         provider._query = Mock(return_value="甲\n乙")
-        with patch("api.answer._rejected_completions", return_value={compact_text(question["title"]): {"甲、乙"}}), \
-                patch("api.answer.CacheDAO") as cache:
+        with patch("api.providers.core._rejected_completions", return_value={compact_text(question["title"]): {"甲、乙"}}), \
+                patch("api.providers.core.CacheDAO") as cache:
             cache.return_value.get_cache.return_value = "甲 乙"
             self.assertIsNone(provider.query(question))
             cache.return_value.add_cache.assert_not_called()
@@ -152,11 +152,11 @@ class TestCompletionForm(unittest.TestCase):
         question = decode_questions_info(f'<form>{completion_html(2, "")}</form>')["questions"][0]
         ai = AI()
         ai.config_set({"endpoint": "https://example.invalid/v1", "key": "test", "model": "test"})
-        ai.init_tiku()
         first = Tiku()
         first._query = Mock(return_value="一个答案")
         chain = TikuFallback([first, ai])
-        with tempfile.TemporaryDirectory() as directory, patch("api.answer.OpenAI") as client:
+        with tempfile.TemporaryDirectory() as directory, patch("api.providers.models.OpenAI") as client:
+            ai.init_tiku()
             cache = Path(directory) / "cache.json"
             cache.write_text(json.dumps({"测试题____": "旧答案"}), encoding="utf-8")
             create = client.return_value.chat.completions.create

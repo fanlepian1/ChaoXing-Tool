@@ -69,7 +69,7 @@ class LocalTikuServer:
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)
         self.port = self.server.server_address[1]
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
 
     def __enter__(self):
         self.thread.start()
@@ -77,6 +77,7 @@ class LocalTikuServer:
 
     def __exit__(self, *exc):
         self.server.shutdown()
+        self.server.server_close()
         self.server.server_close()
         return False
 
@@ -258,13 +259,14 @@ class TestTikuLocalHttpApi(TikuTestCase):
                 pass
 
         server = HTTPServer(("127.0.0.1", 0), RawHandler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
             tiku = build_tiku(self.base_conf(local_api=f"http://127.0.0.1:{server.server_address[1]}/query"))
             self.assertIsNone(tiku.query({"title": "接口题目", "type": "single", "options": "A. 甲"}))
         finally:
             server.shutdown()
+            server.server_close()
             server.server_close()
 
 

@@ -84,7 +84,7 @@ class TestRealWiring(unittest.TestCase):
         self.assertTrue(chain2.SUBMIT)
         self.assertAlmostEqual(chain2.COVER_RATE, 0.75)
         self.assertEqual(os.path.normpath(str(self.cache)),
-                         os.path.normpath(__import__("api.answer", fromlist=["CacheDAO"]).CacheDAO.DEFAULT_CACHE_FILE))
+                         os.path.normpath(chain2.cache_dao().cache_file))
 
 
 if __name__ == "__main__":

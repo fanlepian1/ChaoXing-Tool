@@ -199,7 +199,12 @@ class TestWorkflowFile(unittest.TestCase):
 
     def test_login_and_course_list_are_wired(self):
         self.assertIn("secrets.CHAOXING_COOKIE", self.run_job)
-        self.assertIn("scripts/qr_login.py --wait", self.run_job)
+        self.assertIn("qr_args=(--wait", self.run_job)
+        self.assertIn("github.event.inputs.qr_upload == 'true'",self.run_job)
+        self.assertEqual(self.run_job.count("qr_args+=(--upload)"),2)
+        self.assertNotIn("            qr.png",self.run_job)
+        self.assertIn("env.BANK_URL != '' && env.DRY_RUN != 'true'", self.run_job)
+        self.assertIn("env.DRY_RUN != 'true'",self.run_job.split("id: tiku",1)[1].split("uses:",1)[0])
         self.assertIn("steps.login.outputs.mode != 'password'", self.run_job)
         self.assertIn("CHAOXING_USE_COOKIES:", self.run_job)
         self.assertIn("--list-courses", self.run_job)

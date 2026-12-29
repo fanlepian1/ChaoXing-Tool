@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import re
 import sys
@@ -43,20 +44,20 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from api.bank.formats import parse_csv
+from api.storage import write_json
 from api.tiku_bank import (  # noqa: E402
     DEFAULT_BANK_PATH,
-    clean_title,
-    collect_entries,
     DEFAULT_CACHE_PATH,
     JSON_SUFFIXES,
     LocalBank,
-    TEXT_TYPE_ALIASES,
-    compact_text,
+    clean_title,
+    collect_entries,
     looks_like_json,
     merge_bank_files,
     parse_bank_text,
-    parse_text_entries,
 )
+from api.tiku_bank import parse_text_entries as parse_text_entries
 
 
 def load_input(path: Path, fmt: str = "auto") -> tuple[list[dict] | dict | list, int]:
@@ -67,7 +68,12 @@ def load_input(path: Path, fmt: str = "auto") -> tuple[list[dict] | dict | list,
     """
     if not path.is_file():
         raise InputParseError(f"{path} 不存在")
-    raw = path.read_text(encoding="utf-8", errors="ignore")
+    try:
+        raw = path.read_text(encoding="utf-8-sig")
+        if fmt == "auto" and path.suffix.lower()==".csv" and not looks_like_json(raw):
+            return parse_csv(raw)
+    except (UnicodeError, OSError, csv.Error) as exc:
+        raise InputParseError(f"{path} 读取失败: {exc}") from exc
     is_json_name = path.suffix.lower() in JSON_SUFFIXES
     if path.suffix.lower() == ".jsonl" and fmt == "auto":
         entries_jsonl: list[dict] = []
@@ -114,9 +120,12 @@ def _report_bank_issues(args) -> None:
 def cmd_stats(args) -> int:
     bank = LocalBank(paths=args.bank, fuzzy=False, reload_interval=0)
     count = bank.load()
-    _report_bank_issues(args)
+    for issue in bank.issues:
+        print(f"[tiku_tool] 提示: {issue}", file=sys.stderr)
+    if bank.failed_paths:
+        return 1
     if count == 0 and Path(args.bank).is_file():
-        raw = re.sub(r"\s+", "", Path(args.bank).read_text(encoding="utf-8", errors="ignore"))
+        raw = re.sub(r"\s+", "", Path(args.bank).read_text(encoding="utf-8-sig"))
         if raw in ("", "{}", "[]", "null"):
             # 空题库是正常状态(新仓库、或还没跑过一轮), 不是错误
             print(f"[tiku_tool] 题库为空({args.bank}), 跑一轮后会自动积累题目")
@@ -130,9 +139,9 @@ def cmd_stats(args) -> int:
     cache = Path(args.cache)
     if cache.is_file():
         try:
-            cached = json.loads(cache.read_text(encoding="utf-8") or "{}")
+            cached = json.loads(cache.read_text(encoding="utf-8-sig") or "{}")
             print(f"答案缓存: {cache} ({len(cached) if isinstance(cached, dict) else 0} 条)")
-        except (json.JSONDecodeError, OSError):
+        except (ValueError, OSError):
             print(f"答案缓存: {cache} (无法解析)")
     else:
         print(f"答案缓存: {cache} (不存在)")
@@ -165,13 +174,15 @@ def cmd_lookup(args) -> int:
             return 1
         if answer_input:
             bank.add(args.question, answer_input, source="manual")
-            bank.save()
+            if bank.save() is None:
+                print(bank.last_refusal, file=sys.stderr)
+                return 1
             print("已写入题库")
             return 0
     return 1
 
 
-def _check_output_target(args) -> Optional[str]:
+def _check_output_target(args) -> str | None:
     """--output 指向已存在的题库时默认拒绝, 免得静默覆盖用户的另一份题库(--force 显式确认)。"""
     output = getattr(args, "output", None)
     if not output or getattr(args, "force", False):
@@ -214,9 +225,17 @@ def cmd_import(args) -> int:
         total_added += result["added"]
         total_skipped += result["skipped"]
         print(f"[tiku_tool] {item}: 新增 {result['added']} 条, 更新 {result['overwritten']} 条")
+    if failed_inputs:
+        print("[tiku_tool] 有 %d 个输入文件没能解析, 请检查后重试: %s"
+              % (len(failed_inputs), ", ".join(failed_inputs)), file=sys.stderr)
+        return 1
+    if empty_inputs:
+        print("[tiku_tool] 有 %d 个输入文件没导入任何题目: %s"
+              % (len(empty_inputs), ", ".join(empty_inputs)), file=sys.stderr)
+        return 1
     if args.dry_run:
         print(f"[tiku_tool] dry-run: 题库 {before} -> {before + total_added} 条(未写盘)")
-        return 1 if failed_inputs else 0
+        return 0
     output = bank.save(args.output or args.bank)
     if output is None:
         print(f"[tiku_tool] 已跳过写回: {bank.last_refusal or args.bank}\n          (想写到别的文件请用 --output x.json)", file=sys.stderr)
@@ -232,14 +251,6 @@ def cmd_import(args) -> int:
         else:
             print(f"[tiku_tool] 已把题库答案写入缓存: {args.cache}(更新 {synced} 条), "
                   f"避免旧缓存继续优先返回旧答案")
-    if failed_inputs:
-        print("[tiku_tool] 有 %d 个输入文件没能解析, 请检查后重试: %s"
-              % (len(failed_inputs), ", ".join(failed_inputs)), file=sys.stderr)
-        return 1
-    if empty_inputs:
-        print("[tiku_tool] 有 %d 个输入文件没导入任何题目: %s"
-              % (len(empty_inputs), ", ".join(empty_inputs)), file=sys.stderr)
-        return 1
     return 1 if cache_failed else 0
 
 
@@ -264,7 +275,7 @@ def cmd_export(args) -> int:
         print(f"[tiku_tool] {refusal}", file=sys.stderr)
         return 1
     bank = LocalBank(paths=args.bank, fuzzy=False, reload_interval=0)
-    before = bank.load()
+    bank.load()
     for issue in bank.issues:
         print(f"[tiku_tool] 提示: {issue}", file=sys.stderr)
     # --overwrite 才强制覆盖; 默认交给 "auto": 只补新题 + 更新之前由缓存写进去的条目
@@ -351,8 +362,8 @@ def cmd_cache(args) -> int:
             print(f"[tiku_tool] 缓存不存在: {path}")
             return 0
         try:
-            data = json.loads(path.read_text(encoding="utf-8") or "{}")
-        except (json.JSONDecodeError, OSError):
+            data = json.loads(path.read_text(encoding="utf-8-sig") or "{}")
+        except (ValueError, OSError):
             print(f"[tiku_tool] 缓存文件无法解析(可能已损坏): {path}", file=sys.stderr)
             return 1
         print(f"[tiku_tool] 缓存 {path}: {len(data) if isinstance(data, dict) else 0} 条答案")
@@ -365,7 +376,7 @@ def cmd_cache(args) -> int:
     if args.dry_run:
         print(f"[tiku_tool] dry-run: 会清空 {path}(文件保留, 内容写成 {{}})")
         return 0
-    path.write_text("{}\n", encoding="utf-8")
+    write_json(path, {})
     print(f"[tiku_tool] 缓存已清空: {path}(题库文件不受影响, 下一轮重新积累)")
     return 0
 
@@ -444,6 +455,10 @@ def main(argv: list[str] | None = None) -> int:
         args.bank = DEFAULT_BANK_PATH
     if not getattr(args, "cache", None):
         args.cache = DEFAULT_CACHE_PATH
+    cache = getattr(args, "sync_cache_to", None) or args.cache
+    if Path(cache).resolve() in {Path(args.bank).resolve(), Path(getattr(args, "output",None) or args.bank).resolve()}:
+        print("[tiku_tool] 题库和缓存不能使用同一文件", file=sys.stderr)
+        return 1
     return args.func(args)
 
 

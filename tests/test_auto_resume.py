@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -10,6 +11,7 @@ from unittest.mock import Mock, patch
 
 import main
 from api.run_window import PauseForResume, checkpoint
+from api.runner import jobs
 
 
 class TestRunWindow(unittest.TestCase):
@@ -28,7 +30,7 @@ class TestRunWindow(unittest.TestCase):
         client.video_progress_log.return_value = (False, 200)
         job = {"objectid": "id", "name": "video", "playTime": 125000}
         with patch("api.base.SessionManager.get_session") as session, \
-                patch("api.base.tqdm") as progress, \
+                patch("api.platform.media.tqdm") as progress, \
                 patch.dict(os.environ, CHAOXING_STOP_AT="1"):
             session.return_value.get.return_value.json.return_value = {
                 "status": "success", "duration": 3600, "dtoken": "", "crc": "", "key": ""}
@@ -46,14 +48,14 @@ class TestRunWindow(unittest.TestCase):
             processor.run()
         self.assertEqual(tasks[0].result, main.ChapterResult.SUCCESS)
         self.assertTrue(all(task.tries == 0 for task in tasks))
-        self.assertEqual(processor.task_queue.unfinished_tasks, 0)
-        self.assertTrue(all(not thread.is_alive() for thread in processor.threads))
+        self.assertTrue(processor.stopped.is_set())
+        self.assertTrue(all(t.result is main.ChapterResult.PENDING for t in tasks[1:]))
         self.assertLessEqual(client.study_video.call_count, 2)
 
     def test_worker_error_is_not_a_pause(self):
         task = main.ChapterTask(0, {"title": "chapter", "has_finished": False})
         processor = main.JobProcessor(Mock(), {}, [task], {"jobs": 1, "speed": 1})
-        with patch.object(main, "process_chapter", side_effect=RuntimeError("offline")):
+        with patch.object(jobs, "process_chapter", side_effect=RuntimeError("offline")):
             with self.assertRaisesRegex(RuntimeError, "offline"):
                 processor.run()
 
@@ -66,7 +68,7 @@ class TestRunWindow(unittest.TestCase):
                 output = Path(tmp) / "output"
                 output.touch()
                 with patch.dict(os.environ, GITHUB_OUTPUT=str(output)), \
-                        patch.object(main, "init_config", return_value=({}, {}, {})), \
+                        patch.object(main, "init_config", return_value=({"course_list":["1"]}, {}, {})), \
                         patch.object(main, "init_chaoxing", return_value=client), \
                         patch.object(main, "Notification") as notify, \
                         patch.object(main, "configure_console_logger"), \
@@ -77,6 +79,11 @@ class TestRunWindow(unittest.TestCase):
                 export.assert_called_once()
                 sender = notify.return_value.get_notification_from_config.return_value
                 self.assertEqual(sender.send.call_count, 0 if paused else 1)
+
+
+BASH = shutil.which("bash") if os.name == "posix" else shutil.which("bash", path=str(
+    Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin"
+))
 
 
 class TestResumeWorkflow(unittest.TestCase):
@@ -99,7 +106,7 @@ class TestResumeWorkflow(unittest.TestCase):
         self.assertIn("needs.SpeedRun.outputs.resume == 'true'", resume)
         self.assertIn("steps.study.outputs.paused == 'true' && env.DRY_RUN != 'true'", before)
 
-    @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "requires Bash on a runner")
+    @unittest.skipUnless(BASH, "requires Bash on a runner")
     def test_plan_and_dispatch_with_mock_github(self):
         def shell(step):
             block = self.workflow.split("- name: " + step + "\n", 1)[1].split("run: |\n", 1)[1]
@@ -114,13 +121,18 @@ class TestResumeWorkflow(unittest.TestCase):
                        GITHUB_STEP_SUMMARY="summary", GITHUB_REF_NAME="feature/one",
                        GITHUB_REPOSITORY="owner/repo", GITHUB_REF_TYPE="branch",
                        RESUME_SOURCE="101-2", HAS_RESUME_KEY="true")
+            if os.name == "nt":
+                env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+                env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
             for left, mode, expected in [("0", "auto", ""), ("1", "qr", "resume=true\n"), ("1", "cookie", "resume=true\n")]:
                 env.update(RESUME_LEFT=left, CHAOXING_LOGIN_MODE=mode)
                 (root / "output").write_text("")
-                subprocess.run(["bash", "-ec", shell("记录暂停原因")], env=env, cwd=root, check=True)
+                subprocess.run([BASH, "-ec", shell("记录暂停原因")], env=env, cwd=root, check=True)
                 self.assertEqual((root / "output").read_text(), expected)
             script = "gh() { cat > payload; }\n" + shell("在当前分支续跑")
-            subprocess.run(["bash", "-ec", script], env=env, cwd=root, check=True)
+            if os.name == "nt":
+                script = 'python3() { python "$@"; }\n' + script
+            subprocess.run([BASH, "-ec", script], env=env, cwd=root, check=True)
             inputs.pop("bank_url")
             inputs["resume_left"] = "0"
             inputs["resume_from"] = "101-2"

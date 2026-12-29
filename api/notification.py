@@ -45,7 +45,7 @@ class NotificationService(ABC):
             成功返回配置字典，失败返回None
         """
         try:
-            config = configparser.ConfigParser()
+            config = configparser.ConfigParser(interpolation=None)
             config.read(self.CONFIG_PATH, encoding="utf8")
             return config['notification']
         except (KeyError, FileNotFoundError):
@@ -55,7 +55,7 @@ class NotificationService(ABC):
 
     def init_notification(self) -> None:
         """初始化通知服务，加载配置并进行必要的设置"""
-        if not self._conf:
+        if self._conf is None:
             self._conf = self._load_config_from_file()
 
         if not self.disabled and self._conf:
@@ -135,7 +135,7 @@ class DefaultNotification(NotificationService):
         Returns:
             通知服务实例
         """
-        if not self._conf:
+        if self._conf is None:
             self._conf = self._load_config_from_file()
 
         if self.disabled:
@@ -147,7 +147,7 @@ class DefaultNotification(NotificationService):
                 raise KeyError("未指定通知服务提供商")
 
             # 获取对应的通知服务类
-            provider_class = globals().get(provider_name)
+            provider_class = NOTIFICATION_SERVICES.get(provider_name)
             if not provider_class:
                 logger.error(f"未找到名为 {provider_name} 的通知服务提供商")
                 self.disabled = True
@@ -177,7 +177,7 @@ class ServerChan(NotificationService):
             return
 
         self.url = self._conf['url']
-        logger.info(f"已初始化Server酱通知服务，URL: {self.url}")
+        logger.info("已初始化Server酱通知服务")
 
     def _send(self, message: str) -> None:
         """
@@ -195,14 +195,14 @@ class ServerChan(NotificationService):
         }
 
         try:
-            response = requests.post(self.url, json=params, headers=headers)
+            response = requests.post(self.url, json=params, headers=headers, timeout=10)
             response.raise_for_status()
-            result = response.json()
-            logger.info(f"Server酱通知发送成功: {result}")
+            response.json()
+            logger.info("Server酱通知发送成功")
         except requests.RequestException as e:
-            logger.error(f"Server酱通知发送失败: {e}")
+            logger.error(f"Server酱通知发送失败: {type(e).__name__}")
         except ValueError as e:
-            logger.error(f"Server酱返回数据解析失败: {e}")
+            logger.error(f"Server酱返回数据解析失败: {type(e).__name__}")
 
 
 class Qmsg(NotificationService):
@@ -218,7 +218,7 @@ class Qmsg(NotificationService):
             return
 
         self.url = self._conf['url']
-        logger.info(f"已初始化Qmsg酱通知服务，URL: {self.url}")
+        logger.info("已初始化Qmsg酱通知服务")
 
     def _send(self, message: str) -> None:
         """
@@ -231,14 +231,14 @@ class Qmsg(NotificationService):
         headers = {'Content-Type': 'application/json;charset=utf-8'}
 
         try:
-            response = requests.post(self.url, params=params, headers=headers)
+            response = requests.post(self.url, params=params, headers=headers, timeout=10)
             response.raise_for_status()
-            result = response.json()
-            logger.info(f"Qmsg酱通知发送成功: {result}")
+            response.json()
+            logger.info("Qmsg酱通知发送成功")
         except requests.RequestException as e:
-            logger.error(f"Qmsg酱通知发送失败: {e}")
+            logger.error(f"Qmsg酱通知发送失败: {type(e).__name__}")
         except ValueError as e:
-            logger.error(f"Qmsg酱返回数据解析失败: {e}")
+            logger.error(f"Qmsg酱返回数据解析失败: {type(e).__name__}")
 
 
 class Bark(NotificationService):
@@ -254,7 +254,7 @@ class Bark(NotificationService):
             return
 
         self.url = self._conf['url']
-        logger.info(f"已初始化Bark通知服务，URL: {self.url}")
+        logger.info("已初始化Bark通知服务")
 
     def _send(self, message: str) -> None:
         """
@@ -266,14 +266,14 @@ class Bark(NotificationService):
         params = {'body': message}
 
         try:
-            response = requests.post(self.url, params=params)
+            response = requests.post(self.url, params=params, timeout=10)
             response.raise_for_status()
-            result = response.json()
-            logger.info(f"Bark通知发送成功: {result}")
+            response.json()
+            logger.info("Bark通知发送成功")
         except requests.RequestException as e:
-            logger.error(f"Bark通知发送失败: {e}")
+            logger.error(f"Bark通知发送失败: {type(e).__name__}")
         except ValueError as e:
-            logger.error(f"Bark返回数据解析失败: {e}")
+            logger.error(f"Bark返回数据解析失败: {type(e).__name__}")
 
 class Telegram(NotificationService):
     """
@@ -288,7 +288,7 @@ class Telegram(NotificationService):
             return
         self.tg_chat_id = self._conf['tg_chat_id']
         self.url = self._conf['url']
-        logger.info(f"已初始化Telegram通知服务，Chat_id: {self.tg_chat_id} URL: {self.url}")
+        logger.info("已初始化Telegram通知服务")
 
     def _send(self, message: str) -> None:
         """
@@ -304,17 +304,18 @@ class Telegram(NotificationService):
         }
 
         try:
-            response = requests.post(self.url, data=params)
+            response = requests.post(self.url, data=params, timeout=10)
             response.raise_for_status()
             result = response.json()
             if result.get('ok'):
-                logger.info(f"Telegram通知发送成功: {result}")
+                logger.info("Telegram通知发送成功")
             else:
-                logger.error(f"Telegram通知发送失败: {result}")
+                logger.error("Telegram通知发送失败")
         except requests.RequestException as e:
-            logger.error(f"Telegram通知发送失败: {e}")
+            logger.error(f"Telegram通知发送失败: {type(e).__name__}")
         except ValueError as e:
-            logger.error(f"Telegram返回数据解析失败: {e}")
+            logger.error(f"Telegram返回数据解析失败: {type(e).__name__}")
 
 # 为了向后兼容，保留原来的Notification类
+NOTIFICATION_SERVICES = {service.__name__:service for service in (ServerChan,Qmsg,Bark,Telegram)}
 Notification = DefaultNotification

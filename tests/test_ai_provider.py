@@ -8,7 +8,6 @@
   3) 大模型接线的端到端行为: 连接检查 + 正常答题(用本地假接口, 不依赖外网)。
 """
 import json
-import os
 import sys
 import tempfile
 import threading
@@ -130,7 +129,8 @@ class TestAILlmEndToEnd(unittest.TestCase):
         self.server.seen = []
         self.server.expect_path = "/v1/chat/completions"
         self.server.reply = '{"Answer": ["北京"]}'
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         port = self.server.server_address[1]
         self.base_url = f"http://127.0.0.1:{port}/v1"
@@ -175,7 +175,7 @@ class TestAILlmEndToEnd(unittest.TestCase):
     def test_wrong_base_url_fails_softly(self):
         """base_url 写错(路径不对)时: 查询返回 None 而不是抛异常, 且必须有日志。"""
         chain = self._build({"endpoint": self.base_url + "/wrong/v1"})
-        with mock.patch("api.answer.logger") as fake_logger:
+        with mock.patch("api.providers.core.logger") as fake_logger:
             answer = chain.query({"title": "中国的首都是哪里？", "type": "single",
                                   "options": "A. 北京\nB. 上海"})
         self.assertIsNone(answer)

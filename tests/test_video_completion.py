@@ -23,15 +23,15 @@ class TestVideoCompletion(unittest.TestCase):
         session = self.enterContext(patch("api.base.SessionManager.get_session"))
         session.return_value.get.return_value.json.return_value = {
             "status": "success", "duration": 721, "dtoken": "", "crc": "", "key": ""}
-        self.sleep = self.enterContext(patch("api.base.time.sleep"))
-        self.progress = self.enterContext(patch("api.base.tqdm"))
+        self.sleep = self.enterContext(patch("api.platform.media.time.sleep"))
+        self.progress = self.enterContext(patch("api.platform.media.tqdm"))
         self.log = self.client.video_progress_log
 
     def actions_progress(self, start, ticks):
         self.job["playTime"] = start * 1000
         self.log.side_effect = lambda *args, **kw: (args[6] == 721 and "_isdrag" not in kw, 200)
-        with patch.dict(os.environ, GITHUB_ACTIONS="true"), patch("api.base.tqdm", tqdm), \
-                patch("api.base.time") as clock, redirect_stderr(io.StringIO()) as output:
+        with patch.dict(os.environ, GITHUB_ACTIONS="true"), patch("api.platform.media.tqdm", tqdm), \
+                patch("api.platform.media.time") as clock, redirect_stderr(io.StringIO()) as output:
             clock.time.side_effect = [0] + [t for tick in ticks for t in (tick, tick)]
             result = self.client.study_video(self.course, self.job, {})
         self.assertEqual(result, StudyResult.SUCCESS)
@@ -51,7 +51,7 @@ class TestVideoCompletion(unittest.TestCase):
     def test_local_progress_still_refreshes_every_tick(self):
         self.job["playTime"] = 719000
         self.log.side_effect = [(False, 200), (False, 200), (True, 200)]
-        with patch.dict(os.environ, GITHUB_ACTIONS="false"), patch("api.base.time") as clock:
+        with patch.dict(os.environ, GITHUB_ACTIONS="false"), patch("api.platform.media.time") as clock:
             clock.time.side_effect = [0, 1, 1, 2, 2]
             self.client.study_video(self.course, self.job, {})
         self.assertEqual(self.progress.return_value.__enter__.return_value.refresh.call_count, 2)
@@ -73,7 +73,7 @@ class TestVideoCompletion(unittest.TestCase):
     def test_reaches_end_from_earlier_position(self):
         self.job["playTime"] = 720000
         self.log.side_effect = [(False, 200), (False, 200), (True, 200)]
-        with patch("api.base.time") as clock:
+        with patch("api.platform.media.time") as clock:
             clock.time.side_effect = [100, 101, 101]
             result = self.client.study_video(self.course, self.job, {})
         self.assertEqual(result, StudyResult.SUCCESS)
@@ -86,7 +86,7 @@ class TestVideoCompletion(unittest.TestCase):
 
     def test_resume_deadline_still_interrupts_confirmation(self):
         self.log.return_value = (False, 200)
-        with patch("api.base.checkpoint", side_effect=[None, PauseForResume]):
+        with patch("api.platform.media.checkpoint", side_effect=[None, PauseForResume]):
             with self.assertRaises(PauseForResume):
                 self.client.study_video(self.course, self.job, {})
         self.assertEqual(self.log.call_count, 2)
@@ -101,4 +101,4 @@ class TestVideoCompletion(unittest.TestCase):
         self.client.study_video.assert_called_once_with(self.course, self.job, {}, _speed=1, _type="Video")
         self.assertEqual(tasks[0].result, main.ChapterResult.PENDING)
         self.assertEqual(tasks[1].result, main.ChapterResult.SUCCESS)
-        self.assertEqual(processor.task_queue.unfinished_tasks, 0)
+        self.assertEqual(processor.failed_tasks, [])

@@ -1,7 +1,7 @@
 try:
-    from requests.exceptions import JSONDecodeError
+    from requests.exceptions import JSONDecodeError as JSONDecodeError
 except ImportError:
-    from json import JSONDecodeError
+    from json import JSONDecodeError as JSONDecodeError
 
 
 class LoginError(Exception):

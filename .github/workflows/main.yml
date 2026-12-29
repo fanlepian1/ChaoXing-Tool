@@ -57,9 +57,9 @@ on:
         required: false
         default: '300'
       qr_upload:
-        description: '把二维码上传成图片链接(默认 true, 在运行摘要里直接显示可扫; 不想上传就填 false)'
+        description: '允许将登录二维码上传至外部图床，在摘要中显示（默认关闭）'
         required: false
-        default: 'true'
+        default: 'false'
 
 permissions:
   contents: read
@@ -107,7 +107,7 @@ jobs:
       RESUME_LEFT: ${{ inputs.resume_left }}
       DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
       QR_TIMEOUT: ${{ github.event.inputs.qr_timeout || '300' }}
-      QR_UPLOAD: ${{ github.event.inputs.qr_upload != 'false' }}
+      QR_UPLOAD: ${{ github.event.inputs.qr_upload == 'true' }}
 
     steps:
       - name: 设置本轮截止时间
@@ -159,7 +159,7 @@ jobs:
       - name: 导入题库
         env:
           BANK_URL: ${{ github.event.inputs.bank_url }}
-        if: env.BANK_URL != ''
+        if: env.BANK_URL != '' && env.DRY_RUN != 'true'
         run: |
           curl -fsSL --globoff --proto '=http,https' --proto-redir '=http,https' --output "$RUNNER_TEMP/import_bank" -- "$BANK_URL"
           python scripts/tiku_tool.py import --bank tiku/bank.json --input "$RUNNER_TEMP/import_bank" --output "$RUNNER_TEMP/imported-bank.json"
@@ -181,7 +181,7 @@ jobs:
             cookie) python scripts/qr_login.py --write-cookie "$CHAOXING_COOKIE" ;;
             qr)
               qr_args=(--prepare --timeout "$QR_TIMEOUT")
-              if [[ "$QR_UPLOAD" == false ]]; then qr_args+=(--no-upload); fi
+              if [[ "$QR_UPLOAD" == true ]]; then qr_args+=(--upload); fi
               python scripts/qr_login.py "${qr_args[@]}"
               ;;
             password) ;;
@@ -191,7 +191,10 @@ jobs:
 
       - name: 等待扫码
         if: steps.login.outputs.mode == 'qr'
-        run: python scripts/qr_login.py --wait --timeout "$QR_TIMEOUT"
+        run: |
+          qr_args=(--wait --timeout "$QR_TIMEOUT")
+          if [[ "$QR_UPLOAD" == true ]]; then qr_args+=(--upload); fi
+          python scripts/qr_login.py "${qr_args[@]}"
 
       - name: 运行课程任务
         id: study
@@ -242,7 +245,7 @@ jobs:
 
       - name: 上传题库状态
         id: tiku
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.DRY_RUN != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: tiku-state-${{ github.run_id }}
@@ -260,7 +263,6 @@ jobs:
           name: chaoxing-log-${{ github.run_id }}
           path: |
             chaoxing.log
-            qr.png
             courses.txt
             run-report.json
           if-no-files-found: ignore

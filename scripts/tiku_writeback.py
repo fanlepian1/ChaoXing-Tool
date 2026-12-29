@@ -7,6 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
+from api.storage import write_json
 from api.tiku_bank import (
     DEFAULT_BANK_PATH, DEFAULT_CACHE_PATH, LocalBank, answer_to_text, collect_entries, compact_text,
 )
@@ -75,7 +76,7 @@ def apply_run_changes(base_bank, bank_changes, base_cache, cache_changes, reject
     if new_cache or removed:
         CACHE.parent.mkdir(parents=True, exist_ok=True)
         current_cache.update(new_cache)
-        CACHE.write_text(json.dumps(current_cache, ensure_ascii=False, indent=4), encoding="utf-8")
+        write_json(CACHE, current_cache, indent=4, newline=False)
 
 
 def write_back(artifact, ref):

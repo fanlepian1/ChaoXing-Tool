@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 import main
+from api.runner import jobs
 from api.run_report import render_markdown
 
 
@@ -33,13 +34,13 @@ class TestRunReport(unittest.TestCase):
             {"title": "第三章", "has_finished": False},
         ]}
         self.enterContext(mock.patch.object(
-            main, "process_chapter", side_effect=lambda _platform, _course, point, _speed: {
+            jobs, "process_chapter", side_effect=lambda _platform, _course, point, _speed, _completed: {
                 "第一章": main.ChapterResult.SUCCESS,
                 "未开放\n第二章 <教材>": main.ChapterResult.NOT_OPEN,
                 "第三章": main.ChapterResult.ERROR,
             }[point["title"]],
         ))
-        self.enterContext(mock.patch.object(main.time, "sleep"))
+        self.enterContext(mock.patch.object(jobs.time, "sleep"))
 
         main.main()
 

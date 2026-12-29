@@ -654,8 +654,8 @@ def main() -> int:
                         help="不扫码, 直接把 cookies.txt 里的 cookie 打印出来(存进 CHAOXING_COOKIE)")
     parser.add_argument("--refresh-every", type=int, default=REFRESH_EVERY,
                         help=f"每多少秒主动换一张新码(默认 {REFRESH_EVERY}; 0 表示等失效才换)")
-    parser.add_argument("--no-upload", action="store_true",
-                        help="不把二维码上传到匿名图床(默认上传, 方便在运行摘要里直接扫)")
+    parser.add_argument("--upload", action=argparse.BooleanOptionalAction, default=False,
+                        help="允许二维码上传到外部图床，默认关闭")
     args = parser.parse_args()
 
     if args.write_cookie:
@@ -677,14 +677,14 @@ def main() -> int:
         return 0
     if args.prepare:
         try:
-            return prepare(f"最多 {args.timeout} 秒内有效", not args.no_upload, not args.no_ascii)
+            return prepare(f"最多 {args.timeout} 秒内有效", args.upload, not args.no_ascii)
         except Exception as exc:                       # noqa: BLE001
             print(f"[qr_login] 生成二维码失败: {exc}", file=sys.stderr)
             return 2
     if args.wait:
         try:
             globals()["REFRESH_EVERY"] = max(0, args.refresh_every)
-            return wait_for_scan(max(10, args.timeout), not args.no_upload,
+            return wait_for_scan(max(10, args.timeout), args.upload,
                                  not args.no_ascii, args.print_cookie)
         except Exception as exc:                       # noqa: BLE001
             print(f"[qr_login] 等待扫码失败: {exc}", file=sys.stderr)
@@ -694,7 +694,7 @@ def main() -> int:
         return write_cookie_string(os.environ["CHAOXING_COOKIE"])
     try:
         return qr_login(max(10, args.timeout), not args.no_ascii, args.print_cookie,
-                        upload=not args.no_upload)
+                        upload=args.upload)
     except Exception as exc:                       # noqa: BLE001
         print(f"[qr_login] 失败: {exc}", file=sys.stderr)
         return 2

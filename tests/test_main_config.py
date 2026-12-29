@@ -79,7 +79,6 @@ class TestCredentialHandling(unittest.TestCase):
 
     def test_password_with_percent_can_be_read(self):
         """ConfigParser 默认会做插值, 密码含 % 会直接崩 —— 必须关掉。"""
-        import configparser
         import tempfile
         tmp = pathlib.Path(tempfile.mkdtemp()) / "config.ini"
         tmp.write_text("[common]\nusername = 13800000000\npassword = ab%c%%(d)123\n",
@@ -164,7 +163,7 @@ class TestCourseFilter(unittest.TestCase):
         注意: 这个行为取决于 stdin 是否可交互, 测试里必须把它固定成"非交互", 否则在本地
         连着控制台跑测试时会走到 input() 分支(这正是之前 CI 与本地表现不一致的老坑)。
         """
-        with mock.patch.object(main_module, "stdin_is_interactive", return_value=False):
+        with mock.patch("api.runner.courses.stdin_is_interactive", return_value=False):
             self.assertEqual(len(main_module.filter_courses(self.COURSES, [])), 2)
 
 

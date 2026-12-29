@@ -20,7 +20,9 @@ MODULES = [
     "api.exceptions",
     "api.logger",
     "api.tiku_bank",
-    "main",
+    "main", "api.storage", "api.run_report", "api.decode",
+    *(f"api.{folder}.{file.stem}" for folder in ("runner","platform","providers","bank")
+      for file in sorted((REPO_ROOT / "api" / folder).glob("*.py")) if file.stem != "__init__"),
 ]
 
 

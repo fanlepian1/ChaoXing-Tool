@@ -42,6 +42,20 @@ class TestWorkGrades(unittest.TestCase):
         self.tiku.COVER_RATE = 1.0
         self.tiku._query = Mock(return_value="甲")
 
+    def test_unknown_submission_outcome_is_not_repeated(self):
+        self.session.post.side_effect = requests.Timeout()
+        self.run_work(question(1), expected=StudyResult.UNCONFIRMED)
+        self.assertEqual(self.cached(), {})
+        self.session.post.assert_called_once()
+
+    def test_missing_answers_are_never_guessed(self):
+        self.tiku.COVER_RATE = 0.5
+        self.tiku._query.side_effect = ["甲", None]
+        data = self.run_work(question(1) + question(2))
+        self.assertEqual(data["pyFlag"], "")
+        self.assertEqual(data["answer1"], "A")
+        self.assertEqual(data["answer2"], "")
+
     def cached(self):
         return json.loads(self.cache.read_text(encoding="utf-8"))
 
