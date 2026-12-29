@@ -24,6 +24,7 @@ from api.logger import configure_console_logger, logger
 from api.notification import Notification
 from api.live import Live
 from api.live_process import LiveProcessor
+from api.run_window import PauseForResume, checkpoint
 from api.tiku_bank import (
     DEFAULT_BANK_PATH,
     DEFAULT_CACHE_PATH,
@@ -582,6 +583,7 @@ def export_tiku_bank(tiku_config) -> None:
 
 def process_job(chaoxing: Chaoxing, course: dict, job: dict, job_info: dict, speed: float) -> StudyResult:
     """处理单个任务点"""
+    checkpoint()
     # 视频任务
     if job["type"] == "video":
         logger.trace(f"识别到视频任务, 任务章节: {course['title']} 任务ID: {job['jobid']}")
@@ -628,15 +630,10 @@ def process_job(chaoxing: Chaoxing, course: dict, job: dict, job_info: dict, spe
                 course_id=course.get("courseId")
             )
             
-            # 启动直播处理线程
-            thread = threading.Thread(
-                target=LiveProcessor.run_live,
-                args=(live, speed),
-                daemon=True
-            )
-            thread.start()
-            thread.join()  # 等待直播处理完成
-            return StudyResult.SUCCESS
+            # process_job 已在章节的线程池内运行，直接调用以便将暂停信号传回队列。
+            return StudyResult.SUCCESS if LiveProcessor.run_live(live, speed) else StudyResult.ERROR
+        except PauseForResume:
+            raise
         except Exception as e:
             logger.error(f"处理直播任务时出错: {str(e)}")
             return StudyResult.ERROR
@@ -670,6 +667,8 @@ class JobProcessor:
         self.wait_queue: PriorityQueue[ChapterTask] = PriorityQueue()
         self.threads: list[threading.Thread] = []
         self.retry_worker: threading.Thread | None = None
+        self.paused = threading.Event()
+        self.worker_error: Exception | None = None
         self.worker_num = config["jobs"]
         self.config = config
 
@@ -703,6 +702,10 @@ class JobProcessor:
         if self.retry_worker:
             self.retry_worker.join()
 
+        if self.worker_error is not None:
+            raise self.worker_error
+        if self.paused.is_set():
+            raise PauseForResume
 
     @log_error
     def worker_thread(self):
@@ -714,7 +717,20 @@ class JobProcessor:
                 logger.debug("Queue worker stopped")
                 return
 
-            task.result = process_chapter(self.chaoxing, self.course, task.point, self.speed)
+            # 暂停时仍要取完队列并配对 task_done，否则主线程会一直等在 join。
+            if self.paused.is_set() or self.worker_error is not None:
+                self.task_queue.task_done()
+                continue
+            try:
+                task.result = process_chapter(self.chaoxing, self.course, task.point, self.speed)
+            except PauseForResume:
+                self.paused.set()
+                self.task_queue.task_done()
+                continue
+            except Exception as exc:
+                self.worker_error = exc
+                self.task_queue.task_done()
+                continue
 
             match task.result:
                 case ChapterResult.SUCCESS:
@@ -778,6 +794,7 @@ def process_chapter(chaoxing: Chaoxing, course:dict[str, Any], point:dict[str, A
         logger.info(f'章节：{point["title"]} 已完成所有任务点')
         return ChapterResult.SUCCESS
     
+    checkpoint()
     # 随机等待，避免请求过快
     chaoxing.rate_limiter.limit_rate(random_time=True,random_min=0, random_max=0.2)
     
@@ -809,6 +826,7 @@ def process_chapter(chaoxing: Chaoxing, course:dict[str, Any], point:dict[str, A
 
 def process_course(chaoxing: Chaoxing, course:dict[str, Any], config: dict):
     """处理单个课程"""
+    checkpoint()
     logger.info(f"开始学习课程: {course['title']}")
     
     # 获取当前课程的所有章节
@@ -828,10 +846,10 @@ def process_course(chaoxing: Chaoxing, course:dict[str, Any], config: dict):
         task = ChapterTask(point=point, index=i)
         tasks.append(task)
     p = JobProcessor(chaoxing, course, tasks, config)
-    p.run()
-
-
-    tqdm.format_sizeof = _old_format_sizeof
+    try:
+        p.run()
+    finally:
+        tqdm.format_sizeof = _old_format_sizeof
 
 def _split_course_ids(raw) -> list:
     """把用户填的课程ID串拆成若干候选值。
@@ -1037,6 +1055,11 @@ def main():
         logger.info("所有课程学习任务已完成")
         notification.send("chaoxing : 所有课程学习任务已完成")
         
+    except PauseForResume:
+        logger.info("本轮运行时间已到，仍有未完成的任务。下次运行将读取学习通已记录的进度")
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as stream:
+                stream.write("paused=true\n")
     except SystemExit as e:
         if e.code != 0:
             logger.error(f"错误: 程序异常退出, 返回码: {e.code}")

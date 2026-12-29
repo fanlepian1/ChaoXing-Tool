@@ -209,9 +209,12 @@ class TestWorkflowFile(unittest.TestCase):
         for key in ("course_list", "provider", "submit", "skip_answered", "speed", "jobs", "bank_url",
                     "dry_run", "login", "qr_timeout", "qr_upload"):
             self.assertIn(f"github.event.inputs.{key}", self.run_job)
-        for commands in self.run_job.split("run: |")[1:]:
-            shell_lines = "\n".join(line for line in commands.splitlines() if line.startswith("          "))
-            self.assertNotIn("github.event.inputs.", shell_lines)
+        self.assertIn("RESUME_LEFT: ${{ inputs.resume_left }}", self.run_job)
+        for commands in self.text.split("run: |")[1:]:
+            for line in commands.splitlines():
+                if line.strip() and not line.startswith("          "):
+                    break  # 已离开当前 YAML 脚本块，后续步骤的 env 不属于命令。
+                self.assertNotRegex(line, r"\$\{\{.*\binputs\.")
         self.assertIn('if [[ "$DRY_RUN" == true ]]', self.run_job)
 
     def test_summary_uses_runner_output(self):

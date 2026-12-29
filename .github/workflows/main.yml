@@ -36,6 +36,10 @@ on:
         description: '可选: 题库文件直链(json/txt), 运行前导入到 tiku/bank.json'
         required: false
         default: ''
+      resume_left:
+        description: '到 5 小时 30 分钟后，最多还可自动续跑几轮（0–99，0 关闭，扫码需手动重开）'
+        type: number
+        default: 8
       dry_run:
         description: '只登录并列出课程(true/false)'
         required: false
@@ -59,8 +63,9 @@ permissions:
 jobs:
   SpeedRun:
     runs-on: ubuntu-latest
-    timeout-minutes: 7200
+    timeout-minutes: 350
     outputs:
+      resume: ${{ steps.plan.outputs.resume }}
       tiku_artifact: ${{ steps.tiku.outputs.artifact-id }}
     env:
       CHAOXING_USERNAME: ${{ secrets.CHAOXING_USERNAME }}
@@ -92,11 +97,20 @@ jobs:
       CHAOXING_NOTIFY_PROVIDER: ${{ secrets.NOTIFY_PROVIDER }}
       CHAOXING_NOTIFY_URL: ${{ secrets.NOTIFY_URL }}
       CHAOXING_NOTIFY_TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+      RESUME_LEFT: ${{ inputs.resume_left }}
       DRY_RUN: ${{ github.event.inputs.dry_run == 'true' }}
       QR_TIMEOUT: ${{ github.event.inputs.qr_timeout || '300' }}
       QR_UPLOAD: ${{ github.event.inputs.qr_upload != 'false' }}
 
     steps:
+      - name: 设置本轮截止时间
+        run: |
+          if ! [[ "${RESUME_LEFT:-0}" =~ ^(0|[1-9][0-9]?)$ ]]; then
+            echo "::error::resume_left 请填写 0 到 99 之间的整数"
+            exit 1
+          fi
+          echo "CHAOXING_STOP_AT=$(( $(date +%s) + 330 * 60 ))" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -145,6 +159,7 @@ jobs:
         run: python scripts/qr_login.py --wait --timeout "$QR_TIMEOUT"
 
       - name: 运行课程任务
+        id: study
         env:
           CHAOXING_GRADE_LOG: tiku/graded-wrong.jsonl
           CHAOXING_USE_COOKIES: ${{ steps.login.outputs.mode != 'password' }}
@@ -154,6 +169,17 @@ jobs:
             python main.py --config config.ini --list-courses
           else
             python main.py --config config.ini
+          fi
+
+      - name: 记录暂停原因
+        id: plan
+        if: steps.study.outputs.paused == 'true' && env.DRY_RUN != 'true'
+        run: |
+          if [[ "$CHAOXING_LOGIN_MODE" == qr || "${RESUME_LEFT:-0}" == 0 || "$GITHUB_REF_TYPE" != branch ]]; then
+            echo "本轮已到时间。当前设置不会自动续跑，请手动重新运行。" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "resume=true" >> "$GITHUB_OUTPUT"
+            echo "本轮已到时间。题库回写成功后将自动续跑，还可续跑 $RESUME_LEFT 轮。" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: 生成运行摘要
@@ -213,3 +239,30 @@ jobs:
 
       - name: 回写题库
         run: python -m scripts.tiku_writeback "$RUNNER_TEMP/tiku-state"
+
+  Resume:
+    needs: [SpeedRun, WriteBack]
+    if: >-
+      success() && needs.SpeedRun.result == 'success' &&
+      needs.WriteBack.result == 'success' && needs.SpeedRun.outputs.resume == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: 在当前分支续跑
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESUME_LEFT: ${{ inputs.resume_left }}
+        run: |
+          set -eo pipefail
+          python3 - <<'PY' | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/dispatches" --input -
+          import json, os
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              inputs = json.load(event).get("inputs") or {}
+          inputs["resume_left"] = str(int(os.environ["RESUME_LEFT"]) - 1)
+          # 首轮导入的题库已回写，不再从旧链接重复导入。
+          inputs.pop("bank_url", None)
+          print(json.dumps({"ref": os.environ["GITHUB_REF_NAME"], "inputs": inputs}))
+          PY
+          echo "已触发下一轮，请在 Actions 的「刷课」列表查看。" >> "$GITHUB_STEP_SUMMARY"

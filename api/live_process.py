@@ -2,6 +2,7 @@ import time
 
 from api.config import GlobalConst as gc
 from api.live import Live
+from api.run_window import checkpoint
 from api.logger import logger
 import time
 import threading
@@ -33,6 +34,7 @@ class LiveProcessor:
 
         # 循环提交时长（每59秒一次，模拟持续观看）
         for i in range(total_minutes):
+            checkpoint()
             logger.info(f"直播'{live.name}'已观看{i+1}/{total_minutes}分钟")
             success = live.do_finish()  # 提交当前时长
             if not success:

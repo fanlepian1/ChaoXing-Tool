@@ -28,6 +28,7 @@ from api.decode import (
     decode_questions_info,
 )
 from api.exceptions import MaxRetryExceeded
+from api.run_window import checkpoint
 from api.work_grades import receipt_grades, review_grades
 
 
@@ -676,6 +677,7 @@ class Chaoxing:
             return StudyResult.SUCCESS
 
         while not passed:
+            checkpoint()
             # Sometimes the last request needs to be sent several times to complete the task
             if play_time - last_log_time >= wait_time or play_time == duration:
 
@@ -957,6 +959,7 @@ class Chaoxing:
         pending = {} if self.tiku.get_submit_params() == "" else None
         attempts = {}
         for q in items:
+            checkpoint()
             existing = q.pop("existing_answers", None)
             blank_fields = q.get("blank_fields")
             if existing:
