@@ -85,6 +85,11 @@ class TestResumeWorkflow(unittest.TestCase):
     def test_dispatch_requires_successful_writeback_and_isolates_permissions(self):
         before, resume = self.workflow.split("\n  Resume:", 1)
         self.assertNotIn("actions: write", before)
+        for key in ("CHAOXING_COOKIE", "CHAOXING_USERNAME", "CHAOXING_PASSWORD"):
+            self.assertIn("!inputs.resume_from && secrets." + key, before)
+        self.assertIn("run-id: ${{ steps.window.outputs.run_id }}", before)
+        self.assertIn("retention-days: 1", before)
+        self.assertNotIn("path: cookies.txt", before)
         self.assertIn("actions: write", resume)
         self.assertNotIn("secrets.", resume)
         self.assertNotIn("actions/checkout", resume)
@@ -107,8 +112,9 @@ class TestResumeWorkflow(unittest.TestCase):
             (root / "event").write_text(json.dumps({"inputs": inputs}))
             env = dict(PATH=os.environ["PATH"], GITHUB_EVENT_PATH="event", GITHUB_OUTPUT="output",
                        GITHUB_STEP_SUMMARY="summary", GITHUB_REF_NAME="feature/one",
-                       GITHUB_REPOSITORY="owner/repo", GITHUB_REF_TYPE="branch")
-            for left, mode, expected in [("0", "auto", ""), ("1", "qr", ""), ("1", "cookie", "resume=true\n")]:
+                       GITHUB_REPOSITORY="owner/repo", GITHUB_REF_TYPE="branch",
+                       RESUME_SOURCE="101-2", HAS_RESUME_KEY="true")
+            for left, mode, expected in [("0", "auto", ""), ("1", "qr", "resume=true\n"), ("1", "cookie", "resume=true\n")]:
                 env.update(RESUME_LEFT=left, CHAOXING_LOGIN_MODE=mode)
                 (root / "output").write_text("")
                 subprocess.run(["bash", "-ec", shell("记录暂停原因")], env=env, cwd=root, check=True)
@@ -117,5 +123,6 @@ class TestResumeWorkflow(unittest.TestCase):
             subprocess.run(["bash", "-ec", script], env=env, cwd=root, check=True)
             inputs.pop("bank_url")
             inputs["resume_left"] = "0"
+            inputs["resume_from"] = "101-2"
             self.assertEqual(json.loads((root / "payload").read_text()),
                              {"ref": "feature/one", "inputs": inputs})

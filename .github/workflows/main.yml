@@ -37,9 +37,13 @@ on:
         required: false
         default: ''
       resume_left:
-        description: '到 5 小时 30 分钟后，最多还可自动续跑几轮（0–99，0 关闭，扫码需手动重开）'
+        description: '到 5 小时 30 分钟后，最多还可自动续跑几轮（0–99，0 关闭）'
         type: number
         default: 8
+      resume_from:
+        description: '自动续跑内部使用，手动启动请留空，不要填写 Cookie 或账号'
+        type: string
+        default: ''
       dry_run:
         description: '只登录并列出课程(true/false)'
         required: false
@@ -59,6 +63,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   SpeedRun:
@@ -66,19 +71,21 @@ jobs:
     timeout-minutes: 350
     outputs:
       resume: ${{ steps.plan.outputs.resume }}
+      session_id: ${{ github.run_id }}-${{ github.run_attempt }}
       tiku_artifact: ${{ steps.tiku.outputs.artifact-id }}
     env:
-      CHAOXING_USERNAME: ${{ secrets.CHAOXING_USERNAME }}
-      CHAOXING_PASSWORD: ${{ secrets.CHAOXING_PASSWORD }}
-      CHAOXING_COURSE_LIST: ${{ github.event.inputs.course_list || secrets.CHAOXING_COURSE_LIST }}
+      CHAOXING_RESUME_FROM: ${{ inputs.resume_from }}
+      CHAOXING_USERNAME: ${{ !inputs.resume_from && secrets.CHAOXING_USERNAME || '' }}
+      CHAOXING_PASSWORD: ${{ !inputs.resume_from && secrets.CHAOXING_PASSWORD || '' }}
+      CHAOXING_COURSE_LIST: ${{ github.event.inputs.course_list || (!inputs.resume_from && secrets.CHAOXING_COURSE_LIST) || '' }}
       CHAOXING_SPEED: ${{ github.event.inputs.speed || secrets.CHAOXING_SPEED }}
       CHAOXING_JOBS: ${{ github.event.inputs.jobs || secrets.CHAOXING_JOBS }}
       CHAOXING_NOTOPEN_ACTION: ${{ secrets.CHAOXING_NOTOPEN_ACTION }}
-      CHAOXING_COOKIE: ${{ secrets.CHAOXING_COOKIE }}
+      CHAOXING_COOKIE: ${{ !inputs.resume_from && secrets.CHAOXING_COOKIE || '' }}
       CHAOXING_LOGIN_MODE: ${{ github.event.inputs.login || 'auto' }}
 
       CHAOXING_TIKU_PROVIDER: ${{ github.event.inputs.provider || secrets.TIKU_PROVIDER || 'auto' }}
-      CHAOXING_TIKU_SUBMIT: ${{ github.event.inputs.submit || secrets.TIKU_SUBMIT }}
+      CHAOXING_TIKU_SUBMIT: ${{ github.event.inputs.submit || (!inputs.resume_from && secrets.TIKU_SUBMIT) || '' }}
       CHAOXING_TIKU_SKIP_ANSWERED: ${{ github.event.inputs.skip_answered || 'false' }}
       CHAOXING_TIKU_COVER_RATE: ${{ secrets.TIKU_COVER_RATE }}
       CHAOXING_TIKU_DELAY: ${{ secrets.TIKU_DELAY }}
@@ -104,10 +111,18 @@ jobs:
 
     steps:
       - name: 设置本轮截止时间
+        id: window
         run: |
           if ! [[ "${RESUME_LEFT:-0}" =~ ^(0|[1-9][0-9]?)$ ]]; then
             echo "::error::resume_left 请填写 0 到 99 之间的整数"
             exit 1
+          fi
+          if [[ -n "$CHAOXING_RESUME_FROM" ]]; then
+            if ! [[ "$CHAOXING_RESUME_FROM" =~ ^([0-9]+)-[0-9]+$ ]]; then
+              echo "::error::续跑来源无效，手动运行请留空 resume_from"
+              exit 1
+            fi
+            echo "run_id=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           fi
           echo "CHAOXING_STOP_AT=$(( $(date +%s) + 330 * 60 ))" >> "$GITHUB_ENV"
 
@@ -122,6 +137,21 @@ jobs:
 
       - name: 安装依赖
         run: python -m pip install -r requirements.txt
+
+      - name: 下载上一轮的加密会话
+        if: inputs.resume_from != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: cx-session-${{ inputs.resume_from }}
+          path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.window.outputs.run_id }}
+
+      - name: 恢复原账号和选课设置
+        if: inputs.resume_from != ''
+        env:
+          CHAOXING_RESUME_KEY: ${{ secrets.CHAOXING_RESUME_KEY }}
+        run: python scripts/resume_session.py restore
 
       - name: 生成配置
         run: python scripts/gen_config.py --template config_template.ini --out config.ini
@@ -138,6 +168,11 @@ jobs:
       - name: 准备登录
         id: login
         run: |
+          if [[ -n "$CHAOXING_RESUME_FROM" ]]; then
+            test -s cookies.txt
+            echo "mode=cookie" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           mode="$CHAOXING_LOGIN_MODE"
           if [[ "$mode" == auto ]]; then
             if [[ -n "$CHAOXING_COOKIE" ]]; then mode=cookie; else mode=password; fi
@@ -173,14 +208,33 @@ jobs:
 
       - name: 记录暂停原因
         id: plan
+        env:
+          HAS_RESUME_KEY: ${{ secrets.CHAOXING_RESUME_KEY != '' }}
         if: steps.study.outputs.paused == 'true' && env.DRY_RUN != 'true'
         run: |
-          if [[ "$CHAOXING_LOGIN_MODE" == qr || "${RESUME_LEFT:-0}" == 0 || "$GITHUB_REF_TYPE" != branch ]]; then
+          if [[ "${RESUME_LEFT:-0}" == 0 || "$GITHUB_REF_TYPE" != branch ]]; then
             echo "本轮已到时间。当前设置不会自动续跑，请手动重新运行。" >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$HAS_RESUME_KEY" != true ]]; then
+            echo "未设置 CHAOXING_RESUME_KEY，无法安全传递会话。请手动重开。" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "resume=true" >> "$GITHUB_OUTPUT"
             echo "本轮已到时间。题库回写成功后将自动续跑，还可续跑 $RESUME_LEFT 轮。" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: 加密本轮登录会话
+        if: steps.plan.outputs.resume == 'true'
+        env:
+          CHAOXING_RESUME_KEY: ${{ secrets.CHAOXING_RESUME_KEY }}
+        run: python scripts/resume_session.py save
+
+      - name: 临时保存加密会话
+        if: steps.plan.outputs.resume == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cx-session-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cx-session.bin
+          retention-days: 1
+          if-no-files-found: error
 
       - name: 生成运行摘要
         if: ${{ !cancelled() }}
@@ -253,14 +307,17 @@ jobs:
       - name: 在当前分支续跑
         env:
           GH_TOKEN: ${{ github.token }}
+          RESUME_SOURCE: ${{ needs.SpeedRun.outputs.session_id }}
           RESUME_LEFT: ${{ inputs.resume_left }}
         run: |
           set -eo pipefail
+          test -n "$RESUME_SOURCE"
           python3 - <<'PY' | gh api --method POST "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/dispatches" --input -
           import json, os
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
               inputs = json.load(event).get("inputs") or {}
           inputs["resume_left"] = str(int(os.environ["RESUME_LEFT"]) - 1)
+          inputs["resume_from"] = os.environ["RESUME_SOURCE"]
           # 首轮导入的题库已回写，不再从旧链接重复导入。
           inputs.pop("bank_url", None)
           print(json.dumps({"ref": os.environ["GITHUB_REF_NAME"], "inputs": inputs}))

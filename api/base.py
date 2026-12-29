@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import functools
+import os
 import random
 import re
 import threading
@@ -232,8 +233,9 @@ class Chaoxing:
         if login_with_cookies:
             logger.info("Logging in with cookies")
             SessionManager.update_cookies()
-            logger.debug(f"Logged in with cookies: {SessionManager.get_instance()._session.cookies}")
             if not self._validate_cookie_session():
+                if os.environ.get("CHAOXING_RESUME_FROM"):
+                    return {"status": False, "msg": "上轮 Cookie 已失效，已停止续跑，请用原账号重新发起任务"}
                 logger.warning("Cookie 登录校验失败，尝试使用账号密码重新登录")
                 if self.account and self.account.username and self.account.password:
                     return self.login(login_with_cookies=False)
