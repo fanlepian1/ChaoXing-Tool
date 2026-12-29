@@ -4,7 +4,16 @@
 
 # ChaoXing-Tool
 
-学习通（超星）的刷课脚本，可以在本地运行，也可以用 GitHub Actions。支持账号密码、Cookie 和扫码登录。章节检测可以查本地题库，按需接入第三方题库或大模型。
+学习通（超星）的刷课脚本，可以在本地运行，也可以用 GitHub Actions。支持账号密码、Cookie 和扫码登录，可按课程或班级选择范围，处理视频、音频、文档、阅读、直播和章节检测。章节检测可以查本地题库，按需接入第三方题库或大模型。
+
+## 从旧版更新
+
+继续使用 Python 3.13、原来的命令行参数和 `config.ini`。保留 `tiku/` 下的文件即可，无需迁移或清空缓存。模块划分和测试入口见 [开发说明](api/README.md)。
+
+- `jobs` 控制并行章节数，每章按顺序处理任务点。同一轮内重试章节时，跳过有标识且已成功的任务点。
+- 缺失或无法匹配的选项留空。即使有空题，只要达到配置的提交门槛，仍可能交卷。需要全部匹配才交卷时，请将 `cover_rate` 设为 `1.0`。提交回执不明确时请先在平台检查结果。
+- `--list-courses` 跳过题库初始化、模型连通性检查和题库导出。Actions 的 `dry_run=true` 也会跳过导入和回写。
+- 登录二维码默认留在本地文件或运行日志中。只有明确开启上传时才会发送到外部图床。
 
 ## 在 GitHub Actions 中运行
 
@@ -22,7 +31,7 @@
 
 ### 扫码和 Cookie 登录
 
-如果想在 Actions 里直接扫码，把 `login` 设为 `qr`。打开这次运行的摘要，用学习通 App 扫码并确认登录。等待时间默认是 300 秒。
+如果想在 Actions 里直接扫码，把 `login` 设为 `qr`。打开「准备登录」步骤的日志，用学习通 App 扫码并确认登录。二维码刷新后请看「等待扫码」步骤。开启 `qr_upload=true` 会把二维码发给外部图床，并在摘要中显示图片。请限制日志的访问权限。等待时间默认是 300 秒。
 
 也可以在本地用 Chrome 或 Edge 扫码，把 Cookie 留给后续运行使用。先克隆仓库，在仓库目录下执行：
 
@@ -48,7 +57,7 @@ python scripts/qr_login.py --check-cookie
 | `jobs` | 同时处理的章节数 | 读 `CHAOXING_JOBS`，默认 4 |
 | `login` | `auto`、`qr`、`cookie` 或 `password` | `auto` |
 | `qr_timeout` | `login=qr` 时等待扫码的秒数 | 300 |
-| `qr_upload` | 将二维码上传为运行摘要里可扫描的图片 | `true` |
+| `qr_upload` | 允许将二维码上传至外部图床 | `false` |
 | `bank_url` | 运行前导入题库，填写文件直链 | 跳过导入 |
 | `dry_run` | 设为 `true` 时只登录并列出课程 | `false` |
 | `resume_left` | 最多自动续跑几轮，填 0 关闭，范围 0–99 | 8 |
@@ -86,7 +95,7 @@ Fork 后如果要自动续跑，需要在仓库的 Actions Secrets 里单独设�
 
 ### 导入和维护
 
-支持 JSON、JSONL、CSV、制表符分隔文本，以及 `题目----答案` 和 `题目$$答案`。在 Actions 中可以用 `bank_url` 导入，也可以在本地运行这些命令：
+支持 UTF-8（含 BOM）编码的 JSON、JSONL、CSV、制表符分隔文本，以及 `题目----答案` 和 `题目$$答案`。在 Actions 中可以用 `bank_url` 导入，也可以在本地运行这些命令：
 
 ```bash
 python scripts/tiku_tool.py stats
@@ -97,7 +106,7 @@ python scripts/tiku_tool.py import --input 修订题库.json --sync-cache
 python scripts/tiku_tool.py cache clear
 ```
 
-`export` 将缓存合并到题库。用 `--sync-cache` 导入修订时会同步对应的缓存。`cache clear` 只清理缓存。
+`export` 将缓存合并到题库。用 `--sync-cache` 导入修订时会同步对应的缓存。`cache clear` 只清理缓存。批量导入时，缺失、无法解析或没有有效题目的输入会阻止本批次写入。配置多个本地题库时，后加载的同题答案优先，自动导出只向第一个文件合并缓存。
 
 ## 本地运行
 
@@ -108,7 +117,7 @@ python -m pip install -r requirements.txt
 python main.py --config config.ini
 ```
 
-如果本地已有 `cookies.txt`，可以加 `--use-cookies`。只想查看课程列表时加 `--list-courses`。`python main.py --help` 可以查看全部命令行参数。
+如果本地已有 `cookies.txt`，可以加 `--use-cookies`。命令行扫码可运行 `python scripts/qr_login.py`。需要上传二维码时显式加 `--upload`。只想查看课程列表时加 `--list-courses`。`python main.py --help` 可以查看全部命令行参数。
 
 同一项配置同时在多处设置时，按默认值、`config.ini`、环境变量、命令行参数的顺序覆盖。
 
